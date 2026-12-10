@@ -1,0 +1,42 @@
+services:
+  frankenphp:
+    image: dunglas/frankenphp:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:80"
+      - "127.0.0.1:8081:8081"
+    # Port 2019 (Caddy Admin API) stays internal to the Docker network
+    volumes:
+      - ./caddy/Caddyfile.dev:/etc/frankenphp/Caddyfile
+      - ./sites:/app/sites
+    networks:
+      - internal
+
+  frankenpanel:
+    build:
+      context: .
+      target: dev
+    restart: unless-stopped
+    depends_on:
+      - frankenphp
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      NODE_ENV: development
+    env_file:
+      - path: .env.dev.defaults
+        required: true
+      - path: .env.dev
+        required: false
+    volumes:
+      - ./:/app
+      - /app/node_modules
+      - /app/.next
+      - ./sites:/app/sites
+      - ./caddy/Caddyfile.dev:/etc/caddy/Caddyfile
+    networks:
+      - internal
+
+networks:
+  internal:
+    driver: bridge

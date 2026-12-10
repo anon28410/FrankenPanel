@@ -1,0 +1,48 @@
+services:
+  frankenphp:
+    image: dunglas/frankenphp:latest
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    # Port 2019 (Caddy Admin API) is strictly NOT exposed to the host
+    environment:
+      PANEL_DOMAIN: ${PANEL_DOMAIN:-panel.example.com}
+    volumes:
+      - ./sites:/app/sites
+      - ./caddy/Caddyfile:/etc/frankenphp/Caddyfile
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - internal
+
+  frankenpanel:
+    build:
+      context: .
+      target: runner
+    restart: unless-stopped
+    depends_on:
+      - frankenphp
+    environment:
+      NODE_ENV: production
+      ADMIN_USERNAME: ${ADMIN_USERNAME:?ADMIN_USERNAME is required}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?ADMIN_PASSWORD is required}
+      SESSION_SECRET: ${SESSION_SECRET:?SESSION_SECRET is required}
+      CADDY_ADMIN_URL: ${CADDY_ADMIN_URL:-http://frankenphp:2019}
+      SITES_DIR: ${SITES_DIR:-/app/sites}
+      CADDYFILE_PATH: ${CADDYFILE_PATH:-/etc/caddy/Caddyfile}
+      PANEL_DOMAIN: ${PANEL_DOMAIN:-panel.example.com}
+    volumes:
+      - ./sites:/app/sites
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile
+    networks:
+      - internal
+
+volumes:
+  caddy_data:
+  caddy_config:
+
+networks:
+  internal:
+    driver: bridge

@@ -1,0 +1,10 @@
+{
+	admin 0.0.0.0:2019
+	frankenphp
+}
+
+{$PANEL_DOMAIN:panel.example.com} {
+	reverse_proxy frankenpanel:3000 {
+		flush_interval -1
+	}
+}

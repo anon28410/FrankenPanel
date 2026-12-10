@@ -1,0 +1,28 @@
+{
+	auto_https off
+	admin 0.0.0.0:2019
+	frankenphp
+}
+
+:80 {
+	reverse_proxy frankenpanel:3000 {
+		flush_interval -1
+	}
+}
+
+:8081 {
+	root * /app/sites/demo/public
+	php_server
+}
+
+http://example.com {
+    root * /var/www/sites/example.com
+    encode zstd br gzip
+    php_server
+}
+
+http://frankenphp.dev/ {
+    root * /var/www/sites/frankenphp.dev
+    encode zstd br gzip
+    php_server
+}

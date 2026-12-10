@@ -1,0 +1,35 @@
+{
+  "name": "frankenphp-control-panel",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "prebuild": "node scripts/generate-login-previews.mjs",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint",
+    "generate:previews": "node scripts/generate-login-previews.mjs"
+  },
+  "dependencies": {
+    "@oddbird/popover-polyfill": "^0.7.3",
+    "@tus/file-store": "^2.1.2",
+    "@tus/server": "^2.4.7",
+    "jose": "^6.3.1",
+    "lucide-react": "^1.89.0",
+    "next": "16.5.1",
+    "playwright-core": "^1.66.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "tus-js-client": "^4.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/turbopack": "4.3.3",
+    "@types/node": "^20",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "eslint": "^10",
+    "eslint-config-next": "16.5.1",
+    "tailwindcss": "4.3.3",
+    "typescript": "^5"
+  }
+}
