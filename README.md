@@ -2,6 +2,8 @@
 
 A lightweight, completely stateless web control panel for managing a **FrankenPHP** (Caddy + PHP) Docker container.
 
+![FrankenPanel Dashboard Preview](assets/dash-preview.png)
+
 FrankenPanel uses **zero persistent storage** (no database, SQLite, Redis, or JSON state files):
 - Live route and server state is queried directly from Caddy's Admin API (`CADDY_ADMIN_URL`).
 - Site files are written directly to the shared sites volume (`SITES_DIR`) via resumable [tus](https://tus.io/) uploads staged ephemerally in `/tmp/tus-uploads`.
