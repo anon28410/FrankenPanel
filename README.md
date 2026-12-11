@@ -2,6 +2,8 @@
 
 <br />
 
+<img src="app/icon.svg" alt="FrankenPanel" width="72" height="72" />
+
 # FrankenPanel
 
 **A lightweight, completely stateless web control panel for managing FrankenPHP (Caddy + PHP) Docker containers.**
