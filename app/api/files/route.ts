@@ -14,7 +14,6 @@ import {
   moveEntry,
   renameEntry,
 } from "@/lib/file-manager";
-import { scheduleDomainResnapshotByRootPath } from "@/lib/snapshots";
 
 export async function GET(request: NextRequest) {
   const session = await getRequestSession(request);
@@ -115,25 +114,21 @@ export async function POST(request: NextRequest) {
       case "mkdir": {
         const name = typeof body?.name === "string" ? body.name : "";
         const result = await createFolder(root.rootPath, entryPath, name);
-        scheduleDomainResnapshotByRootPath(root.rootPath);
         return NextResponse.json({ ok: true, path: result.path });
       }
       case "rename": {
         const newName = typeof body?.newName === "string" ? body.newName : "";
         const result = await renameEntry(root.rootPath, entryPath, newName);
-        scheduleDomainResnapshotByRootPath(root.rootPath);
         return NextResponse.json({ ok: true, path: result.path });
       }
       case "move": {
         const destDir = typeof body?.destDir === "string" ? body.destDir : "";
         const result = await moveEntry(root.rootPath, entryPath, destDir);
-        scheduleDomainResnapshotByRootPath(root.rootPath);
         return NextResponse.json({ ok: true, path: result.path });
       }
       case "extract": {
         const destDir = typeof body?.destDir === "string" ? body.destDir : "";
         const result = await extractArchive(root.rootPath, entryPath, destDir);
-        scheduleDomainResnapshotByRootPath(root.rootPath);
         return NextResponse.json({
           ok: true,
           extractedCount: result.extractedCount,
@@ -142,7 +137,6 @@ export async function POST(request: NextRequest) {
       }
       case "delete": {
         await deleteEntry(root.rootPath, entryPath);
-        scheduleDomainResnapshotByRootPath(root.rootPath);
         return NextResponse.json({ ok: true });
       }
       default:

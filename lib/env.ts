@@ -1,4 +1,3 @@
-import fsSync from "node:fs";
 import path from "node:path";
 
 /**
@@ -71,41 +70,4 @@ export function isLockoutGuardEnabled(): boolean {
  */
 export function getPanelDomain(): string {
   return process.env.PANEL_DOMAIN?.trim() || "";
-}
-
-/**
- * Return the periodic site snapshot interval in milliseconds (default 5 minutes, min 30 seconds).
- */
-export function getSnapshotIntervalMs(): number {
-  const raw = process.env.SNAPSHOT_INTERVAL_MS?.trim();
-  if (!raw) return 300_000;
-  const parsed = Number.parseInt(raw, 10);
-  if (!Number.isFinite(parsed) || parsed < 30_000) {
-    return 300_000;
-  }
-  return parsed;
-}
-
-/**
- * Resolve an installed Chromium/Chrome executable path, or null if none is present.
- */
-export function getChromiumPath(): string | null {
-  const configured = process.env.CHROMIUM_PATH?.trim();
-  const candidates = [
-    configured,
-    "/usr/bin/chromium-browser",
-    "/usr/bin/chromium",
-    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-  ].filter((p): p is string => Boolean(p));
-
-  for (const candidate of candidates) {
-    try {
-      if (fsSync.existsSync(/*turbopackIgnore: true*/ candidate)) {
-        return candidate;
-      }
-    } catch {
-      // Try next candidate
-    }
-  }
-  return null;
 }

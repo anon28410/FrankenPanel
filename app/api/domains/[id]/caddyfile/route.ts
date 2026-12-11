@@ -7,7 +7,6 @@ import {
 import { getCaddyStatus, readCaddyfile, reloadAndSaveCaddyfile } from "@/lib/caddy";
 import { extractDomainBlock, replaceDomainBlock } from "@/lib/caddyfile-blocks";
 import { getPanelDomain } from "@/lib/env";
-import { captureDomainSnapshot } from "@/lib/snapshots";
 
 export async function POST(
   request: NextRequest,
@@ -79,9 +78,6 @@ export async function POST(
       { status: reloadResult.status }
     );
   }
-
-  // Kick off a fresh snapshot in the background for the updated domain config
-  void captureDomainSnapshot(domain).catch(() => {});
 
   return NextResponse.json({
     ok: true,

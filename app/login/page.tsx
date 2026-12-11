@@ -9,7 +9,7 @@ import {
 } from "react";
 import { useRouter } from "next/navigation";
 import { SiteGallery } from "@/components/site-gallery";
-import { DEMO_GALLERY_DATA, getDemoSnapshotUrl } from "@/lib/demo-sites";
+import { DEMO_GALLERY_DATA, getDemoPreviewUrl } from "@/lib/demo-sites";
 
 const emptySubscribe = () => () => {};
 
@@ -106,7 +106,7 @@ export default function LoginPage() {
                 autoScroll
                 paused={motionPaused}
                 onInteractingChange={setPreviewInteracting}
-                getSnapshotUrl={(domain) => getDemoSnapshotUrl(domain.id)}
+                getPreviewImageUrl={(domain) => getDemoPreviewUrl(domain.id)}
               />
             </div>
           </div>

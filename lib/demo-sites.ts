@@ -1,5 +1,4 @@
 import type { ConfiguredDomain } from "./caddy";
-import type { SnapshotMeta } from "./snapshots";
 
 export const DEMO_DOMAINS: ConfiguredDomain[] = [
   {
@@ -69,67 +68,13 @@ export const DEMO_DOMAINS: ConfiguredDomain[] = [
   },
 ];
 
-export const DEMO_SNAPSHOTS: SnapshotMeta[] = [
-  {
-    id: "studio.atelier.dev",
-    label: "studio.atelier.dev",
-    status: "ready",
-    capturedAt: "2026-12-10T22:00:00.000Z",
-    httpStatus: 200,
-    title: "Atelier — Spatial Architecture & Identity",
-    contentType: "image/png",
-    targetUrl: "https://studio.atelier.dev/",
-  },
-  {
-    id: "docs.franken.io",
-    label: "docs.franken.io",
-    status: "ready",
-    capturedAt: "2026-12-10T22:00:02.000Z",
-    httpStatus: 200,
-    title: "FrankenPHP Documentation",
-    contentType: "image/png",
-    targetUrl: "https://docs.franken.io/",
-  },
-  {
-    id: "shop.verve.co",
-    label: "shop.verve.co",
-    status: "ready",
-    capturedAt: "2026-12-10T22:00:04.000Z",
-    httpStatus: 200,
-    title: "Verve Objects — Ceramic & Deskware",
-    contentType: "image/png",
-    targetUrl: "https://shop.verve.co/",
-  },
-  {
-    id: "api.pulse.dev",
-    label: "api.pulse.dev",
-    status: "ready",
-    capturedAt: "2026-12-10T22:00:06.000Z",
-    httpStatus: 200,
-    title: "Pulse API Telemetry",
-    contentType: "image/png",
-    targetUrl: "https://api.pulse.dev/",
-  },
-  {
-    id: "journal.north.press",
-    label: "journal.north.press",
-    status: "ready",
-    capturedAt: "2026-12-10T22:00:08.000Z",
-    httpStatus: 200,
-    title: "North Press — Issue 14",
-    contentType: "image/png",
-    targetUrl: "https://journal.north.press/",
-  },
-];
-
 export const DEMO_GALLERY_DATA = {
   caddyOnline: true,
   caddyError: null,
   domains: DEMO_DOMAINS,
-  snapshots: DEMO_SNAPSHOTS,
   siteCount: 4,
 };
 
-export function getDemoSnapshotUrl(domainId: string): string {
+export function getDemoPreviewUrl(domainId: string): string {
   return `/login-previews/${encodeURIComponent(domainId)}.png`;
 }

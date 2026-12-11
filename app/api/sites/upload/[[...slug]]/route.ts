@@ -16,10 +16,6 @@ import {
   resolveSafeSitePath,
   validateRelativePath,
 } from "@/lib/sites";
-import {
-  scheduleDomainResnapshotByRootPath,
-  scheduleDomainResnapshotBySiteFolder,
-} from "@/lib/snapshots";
 
 const TUS_UPLOAD_DIR = "/tmp/tus-uploads";
 
@@ -134,17 +130,13 @@ function getTusServer(): Server {
       const metadataPath = `${stagedPath}.json`;
 
       try {
-        const { destPath, rootPath, siteName } = await resolveUploadDestination(
+        const { destPath } = await resolveUploadDestination(
           upload.metadata,
           true
         );
 
         await fs.mkdir(path.dirname(destPath), { recursive: true });
         await moveFileCrossDevice(stagedPath, destPath);
-        scheduleDomainResnapshotByRootPath(rootPath);
-        if (siteName) {
-          scheduleDomainResnapshotBySiteFolder(siteName);
-        }
       } catch (err) {
         await fs.rm(stagedPath, { force: true }).catch(() => {});
         const message = err instanceof Error ? err.message : "Failed to finalize uploaded file.";

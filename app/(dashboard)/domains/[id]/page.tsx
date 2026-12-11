@@ -8,7 +8,6 @@ import { extractDomainBlock } from "@/lib/caddyfile-blocks";
 import { getPanelDomain } from "@/lib/env";
 import { resolveManagedRoots } from "@/lib/file-manager";
 import { requireServerSession } from "@/lib/server-auth";
-import { ensureSnapshotsQueued } from "@/lib/snapshots";
 
 async function DomainDetailContent({
   params,
@@ -30,9 +29,6 @@ async function DomainDetailContent({
     notFound();
   }
 
-  const snapshots = ensureSnapshotsQueued(caddy.domains);
-  const initialSnapshot = snapshots.find((s) => s.id === domain.id) ?? null;
-
   const blockResult = caddyfile.exists
     ? extractDomainBlock(caddyfile.content, domain, getPanelDomain())
     : { found: false as const };
@@ -50,7 +46,6 @@ async function DomainDetailContent({
   return (
     <DomainDetail
       domain={domain}
-      initialSnapshot={initialSnapshot}
       initialBlock={blockResult.found ? blockResult.blockText : null}
       caddyfilePath={caddyfile.path}
       initialRoot={initialRoot}

@@ -4,13 +4,11 @@ import { SiteGallery } from "@/components/site-gallery";
 import { getCaddyStatus } from "@/lib/caddy";
 import { requireServerSession } from "@/lib/server-auth";
 import { listSites } from "@/lib/sites";
-import { ensureSnapshotsQueued } from "@/lib/snapshots";
 
 async function GalleryContent() {
   await connection();
   await requireServerSession();
   const [caddy, sites] = await Promise.all([getCaddyStatus(), listSites()]);
-  const snapshots = caddy.online ? ensureSnapshotsQueued(caddy.domains) : [];
 
   return (
     <SiteGallery
@@ -18,7 +16,6 @@ async function GalleryContent() {
         caddyOnline: caddy.online,
         caddyError: caddy.error ?? null,
         domains: caddy.domains,
-        snapshots,
         siteCount: sites.length,
       }}
     />

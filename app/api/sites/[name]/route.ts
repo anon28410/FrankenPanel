@@ -3,10 +3,6 @@ import { NextResponse, type NextRequest } from "next/server";
 import { getRequestSession, verifySameOriginRequest } from "@/lib/auth";
 import { getManagedRootById, resolveManagedRoots } from "@/lib/file-manager";
 import { deleteSite, sanitizeSiteName } from "@/lib/sites";
-import {
-  scheduleDomainResnapshotByRootPath,
-  scheduleDomainResnapshotBySiteFolder,
-} from "@/lib/snapshots";
 
 export async function DELETE(
   request: NextRequest,
@@ -43,10 +39,6 @@ export async function DELETE(
 
   try {
     await deleteSite(sanitized, baseDirOverride);
-    scheduleDomainResnapshotBySiteFolder(sanitized);
-    if (baseDirOverride) {
-      scheduleDomainResnapshotByRootPath(path.join(baseDirOverride, sanitized));
-    }
     return NextResponse.json({ ok: true, deleted: sanitized });
   } catch (err) {
     const nodeErr = err as NodeJS.ErrnoException;

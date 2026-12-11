@@ -2,16 +2,16 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { ArrowUpRight } from "lucide-react";
 import { EditorialNav } from "@/components/editorial-nav";
+import { SiteBubblePreview } from "@/components/site-bubble-preview";
 import type { ConfiguredDomain } from "@/lib/caddy";
-import { formatUtcTime } from "@/lib/format";
-import type { SnapshotMeta } from "@/lib/snapshots";
+import { resolveDomainExternalUrl } from "@/lib/domain-visuals";
 
 export type GalleryInitialData = {
   caddyOnline: boolean;
   caddyError: string | null;
   domains: ConfiguredDomain[];
-  snapshots: SnapshotMeta[];
   siteCount: number;
 };
 
@@ -28,7 +28,7 @@ export function SiteGallery({
   autoScroll = false,
   paused = false,
   onInteractingChange,
-  getSnapshotUrl,
+  getPreviewImageUrl,
 }: {
   initialData: GalleryInitialData;
   demoMode?: boolean;
@@ -36,17 +36,14 @@ export function SiteGallery({
   autoScroll?: boolean;
   paused?: boolean;
   onInteractingChange?: (interacting: boolean) => void;
-  getSnapshotUrl?: (domain: ConfiguredDomain, version: string) => string;
+  getPreviewImageUrl?: (domain: ConfiguredDomain) => string;
 }) {
-  const [caddyOnline, setCaddyOnline] = useState(initialData.caddyOnline);
-  const [caddyError, setCaddyError] = useState(initialData.caddyError);
-  const [domains, setDomains] = useState<ConfiguredDomain[]>(initialData.domains);
-  const [snapshots, setSnapshots] = useState<SnapshotMeta[]>(initialData.snapshots);
+  const caddyOnline = initialData.caddyOnline;
+  const caddyError = initialData.caddyError;
+  const domains = initialData.domains;
   const [activeId, setActiveId] = useState<string | null>(
     initialData.domains[0]?.id ?? null
   );
-  const [refreshingSnapshots, setRefreshingSnapshots] = useState(false);
-  const [loadedVersions, setLoadedVersions] = useState<Record<string, string>>({});
   const [overflowState, setOverflowState] = useState<{
     overflows: boolean;
     passCount: number;
@@ -92,52 +89,10 @@ export function SiteGallery({
     [isInfinite, overflowState.passCount]
   );
 
-  const snapshotMap = useMemo(() => {
-    const map = new Map<string, SnapshotMeta>();
-    for (const snap of snapshots) {
-      map.set(snap.id, snap);
-    }
-    return map;
-  }, [snapshots]);
-
   const activeDomain = useMemo(() => {
     if (domains.length === 0) return null;
     return domains.find((d) => d.id === activeId) ?? domains[0];
   }, [domains, activeId]);
-
-  const activeSnapshot = activeDomain ? snapshotMap.get(activeDomain.id) ?? null : null;
-
-  const hasPendingSnapshots = useMemo(() => {
-    if (demoMode || !caddyOnline || domains.length === 0) return false;
-    return domains.some((d) => {
-      const snap = snapshotMap.get(d.id);
-      return !snap || snap.status === "pending" || snap.status === "capturing";
-    });
-  }, [demoMode, caddyOnline, domains, snapshotMap]);
-
-  // Poll /api/snapshots briefly while initial or forced captures finish
-  useEffect(() => {
-    if (demoMode || !hasPendingSnapshots) return;
-
-    const timer = setInterval(async () => {
-      try {
-        const res = await fetch("/api/snapshots", { cache: "no-store" });
-        if (!res.ok) return;
-        const data = (await res.json()) as {
-          caddyOnline: boolean;
-          domains: ConfiguredDomain[];
-          snapshots: SnapshotMeta[];
-        };
-        setCaddyOnline(data.caddyOnline);
-        setDomains(data.domains);
-        setSnapshots(data.snapshots);
-      } catch {
-        // Ignore transient poll errors
-      }
-    }, 2000);
-
-    return () => clearInterval(timer);
-  }, [demoMode, hasPendingSnapshots]);
 
   // Measure viewport & single-row width via ResizeObserver so infinite scroll activates only on overflow
   useEffect(() => {
@@ -387,30 +342,6 @@ export function SiteGallery({
     rafId = requestAnimationFrame(step);
     return () => cancelAnimationFrame(rafId);
   }, [autoScroll, isInfinite, wrapInfiniteScroll]);
-
-  const handleRefreshSnapshots = useCallback(async () => {
-    if (demoMode) {
-      setRefreshingSnapshots(true);
-      setSnapshots((prev) => prev.map((s) => ({ ...s, status: "capturing" })));
-      setTimeout(() => {
-        setSnapshots(initialData.snapshots);
-        setRefreshingSnapshots(false);
-      }, 650);
-      return;
-    }
-
-    setRefreshingSnapshots(true);
-    try {
-      const res = await fetch("/api/snapshots", { method: "POST" });
-      if (res.ok) {
-        const data = (await res.json()) as { snapshots: SnapshotMeta[] };
-        setSnapshots(data.snapshots);
-        setCaddyError(null);
-      }
-    } finally {
-      setRefreshingSnapshots(false);
-    }
-  }, [demoMode, initialData.snapshots]);
 
   // Non-passive wheel listener so vertical mouse wheel translates cleanly to horizontal scroll
   useEffect(() => {
@@ -664,92 +595,17 @@ export function SiteGallery({
                     >
                       {domains.map((domain) => {
                         const refKey = `${domain.id}-${pass}`;
-                        const snap = snapshotMap.get(domain.id);
-                        const version = snap?.capturedAt ?? "init";
-                        const isReady = snap?.status === "ready";
-                        const isError = snap?.status === "error";
-                        const isImageLoaded = loadedVersions[domain.id] === version;
-                        const snapshotUrl = getSnapshotUrl
-                          ? getSnapshotUrl(domain, version)
-                          : `/api/snapshots/${encodeURIComponent(domain.id)}?v=${encodeURIComponent(version)}`;
+                        const previewImageUrl = getPreviewImageUrl
+                          ? getPreviewImageUrl(domain)
+                          : null;
 
-                        const cardClassName = `group relative shrink-0 ${
+                        const cardClassName = `group relative isolate shrink-0 ${
                           embedded ? "w-[270px] xl:w-[320px]" : "w-[280px] sm:w-[340px]"
                         } aspect-[16/10] rounded-2xl border border-zinc-200/90 bg-white overflow-hidden shadow-[0_20px_48px_-26px_rgba(20,20,22,0.28)] transition duration-300 hover:-translate-y-1.5 hover:border-violet-300 focus-visible:outline-2 focus-visible:outline-violet-500 focus-visible:outline-offset-4 ${
                           isInfinite ? "gallery-ribbon-card-arc" : ""
                         }`;
 
-                        const cardInner = (
-                          <>
-                            {!isReady || !isImageLoaded ? (
-                              <div className="absolute inset-0 skeleton-shimmer" />
-                            ) : null}
-
-                            {isReady ? (
-                              <img
-                                ref={(img) => {
-                                  if (
-                                    img &&
-                                    img.complete &&
-                                    img.naturalWidth > 0 &&
-                                    loadedVersions[domain.id] !== version
-                                  ) {
-                                    setLoadedVersions((prev) =>
-                                      prev[domain.id] === version
-                                        ? prev
-                                        : { ...prev, [domain.id]: version }
-                                    );
-                                  }
-                                }}
-                                src={snapshotUrl}
-                                alt={`Snapshot of ${domain.label}`}
-                                draggable={false}
-                                onLoad={() =>
-                                  setLoadedVersions((prev) => ({
-                                    ...prev,
-                                    [domain.id]: version,
-                                  }))
-                                }
-                                className={`relative z-10 h-full w-full object-cover object-top transition-opacity duration-500 ${
-                                  isImageLoaded ? "opacity-100" : "opacity-0"
-                                }`}
-                              />
-                            ) : isError ? (
-                              <div className="relative z-10 h-full w-full flex flex-col justify-between p-5 bg-gradient-to-br from-zinc-50 to-zinc-100/80">
-                                <span className="font-mono text-[11px] text-zinc-400">
-                                  Snapshot unavailable
-                                </span>
-                                <div>
-                                  <p className="font-serif text-lg text-zinc-900 truncate">
-                                    {domain.label}
-                                  </p>
-                                  <p className="text-[11px] text-zinc-500 mt-1 line-clamp-2">
-                                    {snap?.error || "Unable to render preview"}
-                                  </p>
-                                </div>
-                              </div>
-                            ) : (
-                              <div className="relative z-10 h-full w-full flex flex-col justify-end p-5">
-                                <span className="font-mono text-[11px] text-zinc-500">
-                                  {domain.label}
-                                </span>
-                              </div>
-                            )}
-
-                            <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-zinc-950/75 via-zinc-950/25 to-transparent px-4 pb-3.5 pt-10 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200">
-                              <p className="font-mono text-xs text-white truncate">
-                                {domain.label}
-                              </p>
-                              {domain.target ? (
-                                <p className="text-[11px] text-zinc-200/90 truncate mt-0.5">
-                                  {domain.target}
-                                </p>
-                              ) : null}
-                            </div>
-                          </>
-                        );
-
-                        if (demoMode) {
+                        if (demoMode || previewImageUrl) {
                           return (
                             <button
                               key={refKey}
@@ -773,15 +629,36 @@ export function SiteGallery({
                               onFocus={() => setActiveId(domain.id)}
                               className={`${cardClassName} text-left cursor-pointer`}
                             >
-                              {cardInner}
+                              {previewImageUrl ? (
+                                <img
+                                  src={previewImageUrl}
+                                  alt={`Preview of ${domain.label}`}
+                                  draggable={false}
+                                  className="relative z-10 h-full w-full object-cover object-top"
+                                />
+                              ) : (
+                                <SiteBubblePreview seed={domain.id} />
+                              )}
+
+                              <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-zinc-950/75 via-zinc-950/25 to-transparent px-4 pb-3.5 pt-10 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200">
+                                <p className="font-mono text-xs text-white truncate">
+                                  {domain.label}
+                                </p>
+                                {domain.target ? (
+                                  <p className="text-[11px] text-zinc-200/90 truncate mt-0.5">
+                                    {domain.target}
+                                  </p>
+                                ) : null}
+                              </div>
                             </button>
                           );
                         }
 
+                        const externalUrl = resolveDomainExternalUrl(domain);
+
                         return (
-                          <Link
+                          <article
                             key={refKey}
-                            tabIndex={isDuplicate ? -1 : undefined}
                             ref={(el) => {
                               if (el) {
                                 allCardRefs.current.set(refKey, {
@@ -792,19 +669,52 @@ export function SiteGallery({
                                 allCardRefs.current.delete(refKey);
                               }
                             }}
-                            href={`/domains/${encodeURIComponent(domain.id)}`}
-                            draggable={false}
-                            onClick={(e) => {
-                              if (dragStateRef.current.moved) {
-                                e.preventDefault();
-                              }
-                            }}
                             onMouseEnter={() => setActiveId(domain.id)}
                             onFocus={() => setActiveId(domain.id)}
-                            className={cardClassName}
+                            className={`site-preview-card flex flex-col p-4 ${cardClassName}`}
                           >
-                            {cardInner}
-                          </Link>
+                            <SiteBubblePreview seed={domain.id} />
+
+                            <Link
+                              href={`/domains/${encodeURIComponent(domain.id)}`}
+                              draggable={false}
+                              tabIndex={isDuplicate ? -1 : undefined}
+                              aria-label={`Configure ${domain.label}`}
+                              onClick={(e) => {
+                                if (dragStateRef.current.moved) {
+                                  e.preventDefault();
+                                }
+                              }}
+                              className="card-link focus:outline-none"
+                            />
+
+                            <div className="flex justify-end pointer-events-none">
+                              <a
+                                href={externalUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                tabIndex={isDuplicate ? -1 : undefined}
+                                aria-label={`Open ${domain.label} in a new tab`}
+                                title={`Open ${externalUrl}`}
+                                onClick={(e) => {
+                                  if (dragStateRef.current.moved) {
+                                    e.preventDefault();
+                                  }
+                                }}
+                                className="pointer-events-auto inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-zinc-900/10 bg-white/65 backdrop-blur-sm text-zinc-600/80 opacity-75 group-hover:opacity-100 hover:bg-white/95 hover:text-zinc-900 hover:border-zinc-300 transition shadow-[0_1px_2px_rgba(20,20,22,0.04)]"
+                              >
+                                <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
+                              </a>
+                            </div>
+
+                            <div className="flex-1 flex items-center justify-center px-3 text-center pointer-events-none select-none">
+                              <h2 className="max-w-full font-serif text-lg sm:text-[21px] leading-snug tracking-tight text-zinc-900/72 group-hover:text-zinc-950 transition-colors duration-300 truncate [text-shadow:0_1px_12px_rgba(255,255,255,0.75)]">
+                                {domain.label}
+                              </h2>
+                            </div>
+
+                            <div className="h-7 pointer-events-none" aria-hidden="true" />
+                          </article>
                         );
                       })}
                     </div>
@@ -832,30 +742,14 @@ export function SiteGallery({
                   ) : null}
                 </p>
                 <p className="text-xs text-zinc-500">
-                  {activeSnapshot?.status === "ready" && activeSnapshot.capturedAt ? (
-                    <>
-                      Snapshot{" "}
-                      <time dateTime={activeSnapshot.capturedAt}>
-                        {formatUtcTime(activeSnapshot.capturedAt)}
-                      </time>
-                      {activeSnapshot.httpStatus ? ` · HTTP ${activeSnapshot.httpStatus}` : ""}
-                    </>
-                  ) : activeSnapshot?.status === "capturing" ||
-                    activeSnapshot?.status === "pending" ? (
-                    "Capturing live preview..."
-                  ) : (
-                    "Click card to open domain configuration"
-                  )}
+                  {activeDomain.listen.length > 0
+                    ? `${activeDomain.listen.join(", ")} · Click card to configure`
+                    : "Click card to open domain configuration"}
                 </p>
               </div>
             ) : null}
 
-            <EditorialNav
-              variant="dock"
-              demoMode={demoMode}
-              onRefreshSnapshots={caddyOnline ? handleRefreshSnapshots : undefined}
-              refreshingSnapshots={refreshingSnapshots}
-            />
+            <EditorialNav variant="dock" demoMode={demoMode} />
           </div>
         )}
       </div>

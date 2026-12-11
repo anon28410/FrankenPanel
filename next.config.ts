@@ -3,10 +3,7 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   output: "standalone",
   allowedDevOrigins: ["frankenphp"],
-  serverExternalPackages: ["@tus/server", "@tus/file-store", "playwright-core"],
-  outputFileTracingIncludes: {
-    "/*": ["./node_modules/playwright-core/browsers.json"],
-  },
+  serverExternalPackages: ["@tus/server", "@tus/file-store"],
   experimental: {
     agentFeedback: true,
     proxyClientMaxBodySize: "64mb",

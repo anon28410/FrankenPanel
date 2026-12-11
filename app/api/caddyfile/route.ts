@@ -4,9 +4,8 @@ import {
   isJsonContentType,
   verifySameOriginRequest,
 } from "@/lib/auth";
-import { getCaddyStatus, readCaddyfile, reloadAndSaveCaddyfile } from "@/lib/caddy";
+import { readCaddyfile, reloadAndSaveCaddyfile } from "@/lib/caddy";
 import { getPanelDomain, isLockoutGuardEnabled } from "@/lib/env";
-import { resnapshotChangedDomains } from "@/lib/snapshots";
 
 export async function GET(request: NextRequest) {
   const session = await getRequestSession(request);
@@ -50,7 +49,6 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const beforeStatus = await getCaddyStatus();
   const result = await reloadAndSaveCaddyfile(body.content);
   if (!result.ok) {
     return NextResponse.json(
@@ -58,13 +56,6 @@ export async function POST(request: NextRequest) {
       { status: result.status }
     );
   }
-
-  void (async () => {
-    const afterStatus = await getCaddyStatus();
-    if (afterStatus.online) {
-      await resnapshotChangedDomains(beforeStatus.domains, afterStatus.domains);
-    }
-  })().catch(() => {});
 
   return NextResponse.json({
     ok: true,

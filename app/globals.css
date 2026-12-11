@@ -174,6 +174,101 @@ body {
   }
 }
 
+/* Blurred bubble morph preview keyframes (GPU-friendly drift + organic radius morph) */
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes site-bubble-morph-a {
+    0%,
+    100% {
+      transform: translate3d(0%, 0%, 0) scale(1) rotate(0deg);
+      border-radius: 58% 42% 63% 37% / 44% 56% 44% 56%;
+    }
+    33% {
+      transform: translate3d(12%, -8%, 0) scale(1.08) rotate(18deg);
+      border-radius: 42% 58% 39% 61% / 59% 41% 62% 38%;
+    }
+    66% {
+      transform: translate3d(-8%, 10%, 0) scale(0.95) rotate(-12deg);
+      border-radius: 66% 34% 52% 48% / 41% 64% 36% 59%;
+    }
+  }
+
+  @keyframes site-bubble-morph-b {
+    0%,
+    100% {
+      transform: translate3d(0%, 0%, 0) scale(1) rotate(0deg);
+      border-radius: 41% 59% 46% 54% / 62% 38% 58% 42%;
+    }
+    40% {
+      transform: translate3d(-14%, 10%, 0) scale(1.09) rotate(-20deg);
+      border-radius: 61% 39% 54% 46% / 42% 58% 41% 59%;
+    }
+    75% {
+      transform: translate3d(8%, -10%, 0) scale(0.94) rotate(14deg);
+      border-radius: 48% 52% 65% 35% / 55% 45% 51% 49%;
+    }
+  }
+
+  @keyframes site-bubble-morph-c {
+    0%,
+    100% {
+      transform: translate3d(0%, 0%, 0) scale(1) rotate(0deg);
+      border-radius: 64% 36% 49% 51% / 48% 61% 39% 52%;
+    }
+    35% {
+      transform: translate3d(10%, 12%, 0) scale(0.92) rotate(15deg);
+      border-radius: 45% 55% 62% 38% / 58% 44% 56% 42%;
+    }
+    70% {
+      transform: translate3d(-12%, -9%, 0) scale(1.1) rotate(-16deg);
+      border-radius: 56% 44% 37% 63% / 39% 57% 43% 61%;
+    }
+  }
+
+  .site-bubble-a {
+    animation: site-bubble-morph-a 14s ease-in-out infinite;
+    will-change: transform, border-radius;
+  }
+
+  .site-bubble-b {
+    animation: site-bubble-morph-b 16s ease-in-out infinite;
+    will-change: transform, border-radius;
+  }
+
+  .site-bubble-c {
+    animation: site-bubble-morph-c 18s ease-in-out infinite;
+    will-change: transform, border-radius;
+  }
+}
+
+/* Clickable card with independent external-open button (Modern Web Guidance) */
+.site-preview-card {
+  position: relative;
+  isolation: isolate;
+}
+
+.site-preview-card a.card-link {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+  cursor: pointer;
+}
+
+.site-preview-card a.card-link:focus-visible {
+  outline: none;
+}
+
+.site-preview-card:has(a.card-link:focus-visible) {
+  outline: 2px solid #8b5cf6;
+  outline-offset: 4px;
+}
+
+.site-preview-card a:not(.card-link),
+.site-preview-card button {
+  position: relative;
+  z-index: 2;
+}
+
 /* Prevent underlying page scrolling when a modal <dialog> is open */
 dialog:modal {
   overscroll-behavior: contain;

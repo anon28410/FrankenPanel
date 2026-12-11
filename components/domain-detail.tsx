@@ -2,11 +2,14 @@
 
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { ArrowUpRight } from "lucide-react";
 import * as tus from "tus-js-client";
 import { EditorialNav } from "@/components/editorial-nav";
 import { FileManager } from "@/components/file-manager";
+import { SiteBubblePreview } from "@/components/site-bubble-preview";
 import type { ConfiguredDomain } from "@/lib/caddy";
 import { TOKEN_CLASS_MAP, tokenizeCaddyfile } from "@/lib/caddyfile-highlight";
+import { resolveDomainExternalUrl } from "@/lib/domain-visuals";
 import {
   extractFilesFromDataTransfer,
   extractFilesFromFileList,
@@ -14,7 +17,6 @@ import {
 } from "@/lib/drop-traversal";
 import type { ManagedSiteRoot } from "@/lib/file-manager";
 import { formatUtcDateTime, formatUtcTime } from "@/lib/format";
-import type { SnapshotMeta } from "@/lib/snapshots";
 
 type UploadRow = {
   id: string;
@@ -35,20 +37,15 @@ function formatBytes(bytes: number): string {
 
 export function DomainDetail({
   domain,
-  initialSnapshot,
   initialBlock,
   caddyfilePath,
   initialRoot,
 }: {
   domain: ConfiguredDomain;
-  initialSnapshot: SnapshotMeta | null;
   initialBlock: string | null;
   caddyfilePath: string;
   initialRoot: ManagedSiteRoot | null;
 }) {
-  const [snapshot, setSnapshot] = useState<SnapshotMeta | null>(initialSnapshot);
-  const [capturingSnapshot, setCapturingSnapshot] = useState(false);
-  const [loadedVersion, setLoadedVersion] = useState<string | null>(null);
 
   const [blockText, setBlockText] = useState(initialBlock ?? "");
   const [savedBlockText, setSavedBlockText] = useState(initialBlock ?? "");
@@ -80,25 +77,6 @@ export function DomainDetail({
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     };
   }, []);
-
-  // Poll while initial snapshot is pending/capturing
-  useEffect(() => {
-    if (snapshot && snapshot.status !== "pending" && snapshot.status !== "capturing") {
-      return;
-    }
-    const timer = setInterval(async () => {
-      try {
-        const res = await fetch("/api/snapshots", { cache: "no-store" });
-        if (!res.ok) return;
-        const data = (await res.json()) as { snapshots: SnapshotMeta[] };
-        const matched = data.snapshots.find((s) => s.id === domain.id);
-        if (matched) setSnapshot(matched);
-      } catch {
-        // Ignore transient poll errors
-      }
-    }, 2000);
-    return () => clearInterval(timer);
-  }, [snapshot, domain.id]);
 
   const highlightedLines = useMemo(() => tokenizeCaddyfile(blockText), [blockText]);
   const lineCount = Math.max(blockText.split("\n").length, 1);
@@ -134,21 +112,6 @@ export function DomainDetail({
     }
     setToastText(null);
   }
-
-  const handleRefreshSnapshot = useCallback(async () => {
-    setCapturingSnapshot(true);
-    try {
-      const res = await fetch(`/api/snapshots/${encodeURIComponent(domain.id)}`, {
-        method: "POST",
-      });
-      if (res.ok) {
-        const data = (await res.json()) as { snapshot: SnapshotMeta };
-        setSnapshot(data.snapshot);
-      }
-    } finally {
-      setCapturingSnapshot(false);
-    }
-  }, [domain.id]);
 
   function handleSyncScroll() {
     const ta = textareaRef.current;
@@ -203,7 +166,6 @@ export function DomainDetail({
       setReloadedAt(data.reloadedAt ?? new Date().toISOString());
       setSavingBlock(false);
       showToast("Domain configuration validated, reloaded, and saved.");
-      void handleRefreshSnapshot();
     } catch {
       setBlockError("Network error while reloading domain configuration.");
       setSavingBlock(false);
@@ -289,11 +251,7 @@ export function DomainDetail({
     }
   }
 
-  const version = snapshot?.capturedAt ?? "init";
-  const isReady = snapshot?.status === "ready";
-  const isError = snapshot?.status === "error";
-  const isLoaded = loadedVersion === version;
-  const snapshotUrl = `/api/snapshots/${encodeURIComponent(domain.id)}?v=${encodeURIComponent(version)}`;
+  const externalUrl = useMemo(() => resolveDomainExternalUrl(domain), [domain]);
 
   return (
     <div className="max-w-5xl w-full mx-auto px-4 sm:px-8 py-8 space-y-10">
@@ -303,11 +261,7 @@ export function DomainDetail({
       <header className="flex flex-wrap items-end justify-between gap-6 border-b border-zinc-200/80 pb-6">
         <div className="space-y-2">
           <div className="flex items-center gap-2.5 text-xs text-zinc-500">
-            <span
-              className={`h-2 w-2 rounded-full ${
-                isError ? "bg-rose-500" : "bg-emerald-500"
-              }`}
-            />
+            <span className="h-2 w-2 rounded-full bg-emerald-500" />
             <span>Domain Configuration</span>
             {domain.listen.length > 0 ? (
               <span className="font-mono text-zinc-400">
@@ -323,94 +277,65 @@ export function DomainDetail({
           ) : null}
         </div>
 
-        <button
-          type="button"
-          onClick={handleRefreshSnapshot}
-          disabled={capturingSnapshot}
-          className="rounded-full border border-zinc-200 bg-white hover:border-zinc-300 px-4 py-2 text-xs font-medium text-zinc-800 disabled:opacity-50 transition cursor-pointer"
+        <a
+          href={externalUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 bg-white hover:border-zinc-300 px-4 py-2 text-xs font-medium text-zinc-800 transition"
         >
-          {capturingSnapshot ? "Capturing snapshot..." : "Refresh snapshot"}
-        </button>
+          <span>Open site</span>
+          <ArrowUpRight className="w-3.5 h-3.5 text-zinc-500" aria-hidden="true" />
+        </a>
       </header>
 
-      {/* Live Preview Stage */}
+      {/* Bubble Morph Visual + Live Route Metadata */}
       <section className="grid grid-cols-1 lg:grid-cols-[1.35fr_1fr] gap-8 items-start">
-        <div className="relative aspect-[16/10] w-full rounded-2xl border border-zinc-200 bg-white overflow-hidden shadow-[0_24px_50px_-30px_rgba(20,20,22,0.22)]">
-          {!isReady || !isLoaded || capturingSnapshot ? (
-            <div className="absolute inset-0 skeleton-shimmer" />
-          ) : null}
+        <div className="relative isolate aspect-[16/10] w-full rounded-2xl border border-zinc-200 bg-white overflow-hidden shadow-[0_24px_50px_-30px_rgba(20,20,22,0.22)] flex items-center justify-center p-6 text-center">
+          <SiteBubblePreview seed={domain.id} />
 
-          {isReady ? (
-            <img
-              ref={(img) => {
-                if (
-                  img &&
-                  img.complete &&
-                  img.naturalWidth > 0 &&
-                  loadedVersion !== version
-                ) {
-                  setLoadedVersion(version);
-                }
-              }}
-              src={snapshotUrl}
-              alt={`Live preview of ${domain.label}`}
-              onLoad={() => setLoadedVersion(version)}
-              className={`relative z-10 h-full w-full object-cover object-top transition-opacity duration-500 ${
-                isLoaded && !capturingSnapshot ? "opacity-100" : "opacity-0"
-              }`}
-            />
-          ) : isError ? (
-            <div className="relative z-10 h-full w-full flex flex-col justify-between p-6 bg-zinc-50">
-              <span className="font-mono text-xs text-zinc-400">Preview unavailable</span>
-              <div>
-                <p className="font-serif text-xl text-zinc-900">{domain.label}</p>
-                <p className="text-xs text-zinc-500 mt-1">
-                  {snapshot?.error || "Could not connect to endpoint"}
-                </p>
-              </div>
-            </div>
-          ) : null}
+          <p className="relative z-10 max-w-full font-serif text-2xl sm:text-3xl tracking-tight text-zinc-900/75 truncate drop-shadow-[0_1px_14px_rgba(255,255,255,0.75)]">
+            {domain.label}
+          </p>
         </div>
 
         <dl className="rounded-2xl border border-zinc-200 bg-white p-6 space-y-4 text-xs">
           <div>
             <dt className="text-zinc-400 uppercase tracking-wider text-[10px]">
-              Snapshot Target
+              Site URL
             </dt>
             <dd className="mt-1 font-mono text-zinc-800 break-all">
-              {snapshot?.targetUrl || "Pending"}
+              <a
+                href={externalUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="hover:text-violet-700 underline decoration-zinc-300 underline-offset-4 transition"
+              >
+                {externalUrl}
+              </a>
             </dd>
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div>
               <dt className="text-zinc-400 uppercase tracking-wider text-[10px]">
-                HTTP Status
+                Listeners
               </dt>
               <dd className="mt-1 font-mono text-zinc-800">
-                {snapshot?.httpStatus ?? "—"}
+                {domain.listen.length > 0 ? domain.listen.join(", ") : ":443"}
               </dd>
             </div>
             <div>
               <dt className="text-zinc-400 uppercase tracking-wider text-[10px]">
-                Last Captured
+                Routes
               </dt>
-              <dd className="mt-1 text-zinc-800">
-                {snapshot?.capturedAt ? (
-                  <time dateTime={snapshot.capturedAt}>
-                    {formatUtcTime(snapshot.capturedAt)}
-                  </time>
-                ) : (
-                  "Pending"
-                )}
-              </dd>
+              <dd className="mt-1 font-mono text-zinc-800">{domain.routeCount}</dd>
             </div>
           </div>
           <div>
             <dt className="text-zinc-400 uppercase tracking-wider text-[10px]">
-              Page Title
+              Target / Root
             </dt>
-            <dd className="mt-1 text-zinc-700 truncate">
-              {snapshot?.title || "—"}
+            <dd className="mt-1 font-mono text-zinc-700 break-all">
+              {domain.target || "—"}
             </dd>
           </div>
           <div>

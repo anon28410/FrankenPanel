@@ -6,13 +6,9 @@ import { usePathname } from "next/navigation";
 
 export function EditorialNav({
   variant = "inline",
-  onRefreshSnapshots,
-  refreshingSnapshots = false,
   demoMode = false,
 }: {
   variant?: "dock" | "inline";
-  onRefreshSnapshots?: () => void;
-  refreshingSnapshots?: boolean;
   demoMode?: boolean;
 }) {
   const pathname = usePathname();
@@ -76,16 +72,6 @@ export function EditorialNav({
             </Link>
           </>
         )}
-        {onRefreshSnapshots ? (
-          <button
-            type="button"
-            onClick={onRefreshSnapshots}
-            disabled={refreshingSnapshots}
-            className="rounded-full px-3.5 py-1.5 font-medium text-zinc-300 hover:bg-white/10 hover:text-white disabled:opacity-50 transition cursor-pointer"
-          >
-            {refreshingSnapshots ? "Capturing..." : "Capture"}
-          </button>
-        ) : null}
         <span className="h-3.5 w-px bg-zinc-700 mx-0.5" aria-hidden="true" />
         <button
           type="button"
