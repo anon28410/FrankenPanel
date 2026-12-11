@@ -19,6 +19,9 @@ services:
     restart: unless-stopped
     depends_on:
       - frankenphp
+    # Sync dependencies into the persistent node_modules volume before starting,
+    # so newly added packages are picked up without recreating volumes.
+    command: ["sh", "-c", "npm install --no-audit --no-fund && npm run dev"]
     ports:
       - "127.0.0.1:3000:3000"
     environment:

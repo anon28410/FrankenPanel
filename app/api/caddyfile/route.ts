@@ -5,7 +5,7 @@ import {
   verifySameOriginRequest,
 } from "@/lib/auth";
 import { getCaddyStatus, readCaddyfile, reloadAndSaveCaddyfile } from "@/lib/caddy";
-import { getPanelDomain } from "@/lib/env";
+import { getPanelDomain, isLockoutGuardEnabled } from "@/lib/env";
 import { resnapshotChangedDomains } from "@/lib/snapshots";
 
 export async function GET(request: NextRequest) {
@@ -18,6 +18,7 @@ export async function GET(request: NextRequest) {
   return NextResponse.json({
     ...result,
     panelDomain: getPanelDomain(),
+    lockoutGuardEnabled: isLockoutGuardEnabled(),
   });
 }
 

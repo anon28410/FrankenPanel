@@ -610,6 +610,41 @@ export function scheduleDomainResnapshotBySiteFolder(siteFolder: string): void {
 }
 
 /**
+ * Debounced re-snapshot for any domains whose root path overlaps with `rootPath`.
+ */
+export function scheduleDomainResnapshotByRootPath(rootPath: string): void {
+  const normalizedTarget = path.resolve(/*turbopackIgnore: true*/ rootPath);
+  const key = `root:${normalizedTarget}`;
+  const store = getStore();
+  const existing = store.folderDebounceTimers.get(key);
+  if (existing) {
+    clearTimeout(existing);
+  }
+
+  const timer = setTimeout(() => {
+    store.folderDebounceTimers.delete(key);
+    void (async () => {
+      const status = await getCaddyStatus();
+      if (!status.online) return;
+      const matching = status.domains.filter((d) => {
+        if (!d.rootPath) return false;
+        const resolved = path.resolve(/*turbopackIgnore: true*/ d.rootPath);
+        return (
+          resolved === normalizedTarget ||
+          resolved.startsWith(normalizedTarget + path.sep) ||
+          normalizedTarget.startsWith(resolved + path.sep)
+        );
+      });
+      for (const domain of matching) {
+        await captureDomainSnapshot(domain).catch(() => {});
+      }
+    })().catch(() => {});
+  }, 3000);
+  timer.unref();
+  store.folderDebounceTimers.set(key, timer);
+}
+
+/**
  * Ensure the periodic background snapshot scheduler is running once per Node server process.
  */
 export function startSnapshotScheduler(): void {

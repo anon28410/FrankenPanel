@@ -1,7 +1,12 @@
+import path from "node:path";
 import { NextResponse, type NextRequest } from "next/server";
 import { getRequestSession, verifySameOriginRequest } from "@/lib/auth";
+import { getManagedRootById, resolveManagedRoots } from "@/lib/file-manager";
 import { deleteSite, sanitizeSiteName } from "@/lib/sites";
-import { scheduleDomainResnapshotBySiteFolder } from "@/lib/snapshots";
+import {
+  scheduleDomainResnapshotByRootPath,
+  scheduleDomainResnapshotBySiteFolder,
+} from "@/lib/snapshots";
 
 export async function DELETE(
   request: NextRequest,
@@ -25,9 +30,23 @@ export async function DELETE(
     return NextResponse.json({ error: "Invalid site name." }, { status: 400 });
   }
 
+  const rootId = request.nextUrl.searchParams.get("rootId")?.trim();
+  const { inferredSitesDir } = await resolveManagedRoots();
+  let baseDirOverride: string | undefined = inferredSitesDir;
+
+  if (rootId) {
+    const matchedRoot = await getManagedRootById(rootId);
+    if (matchedRoot && matchedRoot.source === "sites-dir" && matchedRoot.name === sanitized) {
+      baseDirOverride = path.dirname(matchedRoot.rootPath);
+    }
+  }
+
   try {
-    await deleteSite(sanitized);
+    await deleteSite(sanitized, baseDirOverride);
     scheduleDomainResnapshotBySiteFolder(sanitized);
+    if (baseDirOverride) {
+      scheduleDomainResnapshotByRootPath(path.join(baseDirOverride, sanitized));
+    }
     return NextResponse.json({ ok: true, deleted: sanitized });
   } catch (err) {
     const nodeErr = err as NodeJS.ErrnoException;

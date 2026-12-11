@@ -38,12 +38,14 @@ export function CaddyfileEditor({
   initialExists,
   initialError,
   panelDomain,
+  lockoutGuardEnabled = true,
 }: {
   initialContent: string;
   filePath: string;
   initialExists: boolean;
   initialError?: string;
   panelDomain: string;
+  lockoutGuardEnabled?: boolean;
 }) {
   const [content, setContent] = useState(initialContent);
   const [savedContent, setSavedContent] = useState(initialContent);
@@ -86,11 +88,15 @@ export function CaddyfileEditor({
     () => inspectLockoutRisk(content, panelDomain),
     [content, panelDomain]
   );
-  const hasLockoutRisk = lockout.missingAdmin || lockout.missingPanelDomain;
+  const hasLockoutRisk =
+    lockoutGuardEnabled && (lockout.missingAdmin || lockout.missingPanelDomain);
   const isDirty = content !== savedContent;
 
   function handleContentChange(nextContent: string) {
     setContent(nextContent);
+    if (!lockoutGuardEnabled) {
+      return;
+    }
     const nextLockout = inspectLockoutRisk(nextContent, panelDomain);
     if (!nextLockout.missingAdmin && !nextLockout.missingPanelDomain && confirmLockout) {
       setConfirmLockout(false);

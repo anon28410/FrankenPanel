@@ -23,6 +23,7 @@ See [`.env.example`](.env.example):
 | `SITES_DIR` | `/app/sites` | Shared sites directory |
 | `CADDYFILE_PATH` | `/etc/caddy/Caddyfile` | Mounted Caddyfile path |
 | `PANEL_DOMAIN` | `""` | Domain/address serving FrankenPanel (used by the self-lockout guard) |
+| `ENABLE_LOCKOUT_GUARD` | `true` | Toggle Caddyfile editor self-lockout warning (`false` to disable) |
 
 ## Production Deployment
 

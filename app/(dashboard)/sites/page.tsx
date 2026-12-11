@@ -1,15 +1,14 @@
 import { Suspense } from "react";
 import { connection } from "next/server";
 import { SitesManager } from "@/components/sites-manager";
-import { getSitesDir } from "@/lib/env";
+import { resolveManagedRoots } from "@/lib/file-manager";
 import { requireServerSession } from "@/lib/server-auth";
-import { listSites } from "@/lib/sites";
 
 async function SitesContent() {
   await connection();
   await requireServerSession();
-  const sites = await listSites();
-  return <SitesManager initialSites={sites} sitesDir={getSitesDir()} />;
+  const { roots, inferredSitesDir } = await resolveManagedRoots();
+  return <SitesManager initialRoots={roots} sitesDir={inferredSitesDir} />;
 }
 
 function SitesSkeleton() {

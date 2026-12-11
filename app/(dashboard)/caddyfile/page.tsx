@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import { connection } from "next/server";
 import { CaddyfileEditor } from "@/components/caddyfile-editor";
 import { readCaddyfile } from "@/lib/caddy";
-import { getPanelDomain } from "@/lib/env";
+import { getPanelDomain, isLockoutGuardEnabled } from "@/lib/env";
 import { requireServerSession } from "@/lib/server-auth";
 
 async function CaddyfileContent() {
@@ -16,6 +16,7 @@ async function CaddyfileContent() {
       initialExists={data.exists}
       initialError={data.error}
       panelDomain={getPanelDomain()}
+      lockoutGuardEnabled={isLockoutGuardEnabled()}
     />
   );
 }

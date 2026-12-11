@@ -4,6 +4,7 @@ import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } fr
 import Link from "next/link";
 import * as tus from "tus-js-client";
 import { EditorialNav } from "@/components/editorial-nav";
+import { FileManager } from "@/components/file-manager";
 import type { ConfiguredDomain } from "@/lib/caddy";
 import { TOKEN_CLASS_MAP, tokenizeCaddyfile } from "@/lib/caddyfile-highlight";
 import {
@@ -11,8 +12,8 @@ import {
   extractFilesFromFileList,
   type ExtractedUploadFile,
 } from "@/lib/drop-traversal";
+import type { ManagedSiteRoot } from "@/lib/file-manager";
 import { formatUtcDateTime, formatUtcTime } from "@/lib/format";
-import type { SiteInfo } from "@/lib/sites";
 import type { SnapshotMeta } from "@/lib/snapshots";
 
 type UploadRow = {
@@ -37,15 +38,13 @@ export function DomainDetail({
   initialSnapshot,
   initialBlock,
   caddyfilePath,
-  initialSiteInfo,
-  sitesDir,
+  initialRoot,
 }: {
   domain: ConfiguredDomain;
   initialSnapshot: SnapshotMeta | null;
   initialBlock: string | null;
   caddyfilePath: string;
-  initialSiteInfo: SiteInfo | null;
-  sitesDir: string;
+  initialRoot: ManagedSiteRoot | null;
 }) {
   const [snapshot, setSnapshot] = useState<SnapshotMeta | null>(initialSnapshot);
   const [capturingSnapshot, setCapturingSnapshot] = useState(false);
@@ -57,7 +56,9 @@ export function DomainDetail({
   const [blockError, setBlockError] = useState<string | null>(null);
   const [reloadedAt, setReloadedAt] = useState<string | null>(null);
 
-  const [siteInfo, setSiteInfo] = useState<SiteInfo | null>(initialSiteInfo);
+  const [siteRoot, setSiteRoot] = useState<ManagedSiteRoot | null>(initialRoot);
+  const [fmPath, setFmPath] = useState("");
+  const [fmRefreshToken, setFmRefreshToken] = useState(0);
   const [dragActive, setDragActive] = useState(false);
   const [uploads, setUploads] = useState<UploadRow[]>([]);
   const [toastText, setToastText] = useState<string | null>(null);
@@ -69,6 +70,7 @@ export function DomainDetail({
   const gutterRef = useRef<HTMLDivElement | null>(null);
   const highlightRef = useRef<HTMLPreElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const folderInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (typeof HTMLElement !== "undefined" && !Object.hasOwn(HTMLElement.prototype, "popover")) {
@@ -208,43 +210,51 @@ export function DomainDetail({
     }
   }
 
-  const refreshSiteInfo = useCallback(async () => {
-    if (!domain.siteFolder) return;
+  const refreshSiteRoot = useCallback(async () => {
+    if (!siteRoot) return;
     const res = await fetch("/api/sites", { cache: "no-store" });
     if (res.ok) {
-      const data = (await res.json()) as { sites: SiteInfo[] };
-      const match = data.sites.find((s) => s.name === domain.siteFolder) ?? null;
-      setSiteInfo(match);
+      const data = (await res.json()) as { roots?: ManagedSiteRoot[] };
+      const match =
+        data.roots?.find((r) => r.id === siteRoot.id || r.rootPath === siteRoot.rootPath) ??
+        null;
+      if (match) setSiteRoot(match);
     }
-  }, [domain.siteFolder]);
+  }, [siteRoot]);
 
   function startDomainUploads(extracted: ExtractedUploadFile[]) {
-    if (!domain.siteFolder || extracted.length === 0) return;
+    if (!siteRoot || extracted.length === 0) return;
 
     for (const { file, relativePath } of extracted) {
       const rowId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const displayRel = fmPath ? `${fmPath}/${relativePath}` : relativePath;
       setUploads((prev) => [
         ...prev,
         {
           id: rowId,
-          relativePath,
+          relativePath: displayRel,
           size: file.size,
           bytesUploaded: 0,
           status: "uploading",
         },
       ]);
 
+      const metadata: Record<string, string> = {
+        rootId: siteRoot.id,
+        relativePath,
+        filename: file.name,
+        filetype: file.type || "application/octet-stream",
+      };
+      if (fmPath) {
+        metadata.subPath = fmPath;
+      }
+
       const upload = new tus.Upload(file, {
         endpoint: "/api/sites/upload",
         chunkSize: 5 * 1024 * 1024,
         retryDelays: [0, 1000, 3000],
         removeFingerprintOnSuccess: true,
-        metadata: {
-          siteName: domain.siteFolder,
-          relativePath,
-          filename: file.name,
-          filetype: file.type || "application/octet-stream",
-        },
+        metadata,
         onProgress(bytesUploaded) {
           setUploads((prev) =>
             prev.map((u) => (u.id === rowId ? { ...u, bytesUploaded } : u))
@@ -258,7 +268,8 @@ export function DomainDetail({
                 : u
             )
           );
-          void refreshSiteInfo();
+          setFmRefreshToken((n) => n + 1);
+          void refreshSiteRoot();
         },
         onError(err) {
           setUploads((prev) =>
@@ -546,8 +557,8 @@ export function DomainDetail({
         )}
       </section>
 
-      {/* Associated Site Folder (when root maps inside SITES_DIR) */}
-      {domain.siteFolder ? (
+      {/* Associated Site Root & File Manager */}
+      {siteRoot ? (
         <section className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
@@ -556,24 +567,22 @@ export function DomainDetail({
               </h2>
               <p className="text-xs text-zinc-500 mt-0.5">
                 Root mapped to{" "}
-                <code className="font-mono text-zinc-700">
-                  {sitesDir}/{domain.siteFolder}
-                </code>
-                {siteInfo
-                  ? ` · ${siteInfo.fileCount} files · ${formatBytes(siteInfo.totalSize)}`
-                  : ""}
-                {siteInfo ? (
+                <code className="font-mono text-zinc-700">{siteRoot.rootPath}</code>
+                {siteRoot.exists
+                  ? ` · ${siteRoot.fileCount} files · ${formatBytes(siteRoot.totalSize)}`
+                  : " · missing on disk"}
+                {siteRoot.lastModified ? (
                   <>
                     {" · "}
-                    <time dateTime={siteInfo.lastModified}>
-                      {formatUtcDateTime(siteInfo.lastModified)}
+                    <time dateTime={siteRoot.lastModified}>
+                      {formatUtcDateTime(siteRoot.lastModified)}
                     </time>
                   </>
                 ) : null}
               </p>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <input
                 ref={fileInputRef}
                 type="file"
@@ -584,12 +593,30 @@ export function DomainDetail({
                   e.target.value = "";
                 }}
               />
+              <input
+                ref={folderInputRef}
+                type="file"
+                multiple
+                webkitdirectory=""
+                className="hidden"
+                onChange={(e) => {
+                  startDomainUploads(extractFilesFromFileList(e.target.files));
+                  e.target.value = "";
+                }}
+              />
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="rounded-full border border-zinc-200 bg-white hover:border-zinc-300 px-3.5 py-1.5 text-xs font-medium text-zinc-700 transition cursor-pointer"
+                className="fm-touch-target rounded-full border border-zinc-200 bg-white hover:border-zinc-300 px-3.5 py-1.5 text-xs font-medium text-zinc-700 transition cursor-pointer"
               >
-                Upload files
+                Select files
+              </button>
+              <button
+                type="button"
+                onClick={() => folderInputRef.current?.click()}
+                className="fm-touch-target rounded-full bg-[#18181B] hover:bg-zinc-800 px-3.5 py-1.5 text-xs font-medium text-white transition cursor-pointer"
+              >
+                Select folder
               </button>
               <Link
                 href="/sites"
@@ -632,7 +659,10 @@ export function DomainDetail({
           >
             <p className="text-sm text-zinc-800">
               Drop files or folders here to upload into{" "}
-              <code className="font-mono text-xs">{domain.siteFolder}/</code>
+              <code className="font-mono text-xs">
+                {siteRoot.rootPath}
+                {fmPath ? `/${fmPath}` : ""}/
+              </code>
             </p>
           </div>
 
@@ -665,6 +695,14 @@ export function DomainDetail({
               })}
             </div>
           ) : null}
+
+          <FileManager
+            root={siteRoot}
+            currentPath={fmPath}
+            onPathChange={setFmPath}
+            refreshToken={fmRefreshToken}
+            onMutated={() => void refreshSiteRoot()}
+          />
         </section>
       ) : null}
 

@@ -1,12 +1,13 @@
 import { Suspense } from "react";
+import path from "node:path";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { DomainDetail } from "@/components/domain-detail";
 import { getCaddyStatus, readCaddyfile } from "@/lib/caddy";
 import { extractDomainBlock } from "@/lib/caddyfile-blocks";
-import { getPanelDomain, getSitesDir } from "@/lib/env";
+import { getPanelDomain } from "@/lib/env";
+import { resolveManagedRoots } from "@/lib/file-manager";
 import { requireServerSession } from "@/lib/server-auth";
-import { listSites } from "@/lib/sites";
 import { ensureSnapshotsQueued } from "@/lib/snapshots";
 
 async function DomainDetailContent({
@@ -18,10 +19,10 @@ async function DomainDetailContent({
   await requireServerSession();
   const { id } = await params;
 
-  const [caddy, caddyfile, sites] = await Promise.all([
+  const [caddy, caddyfile, managed] = await Promise.all([
     getCaddyStatus(),
     readCaddyfile(),
-    listSites(),
+    resolveManagedRoots(),
   ]);
 
   const domain = caddy.domains.find((d) => d.id === id);
@@ -36,9 +37,15 @@ async function DomainDetailContent({
     ? extractDomainBlock(caddyfile.content, domain, getPanelDomain())
     : { found: false as const };
 
-  const initialSiteInfo = domain.siteFolder
-    ? sites.find((s) => s.name === domain.siteFolder) ?? null
+  const normalizedDomainRoot = domain.rootPath
+    ? path.resolve(/*turbopackIgnore: true*/ domain.rootPath)
     : null;
+  const initialRoot =
+    managed.roots.find(
+      (r) =>
+        r.domainId === domain.id ||
+        (normalizedDomainRoot !== null && r.rootPath === normalizedDomainRoot)
+    ) ?? null;
 
   return (
     <DomainDetail
@@ -46,8 +53,7 @@ async function DomainDetailContent({
       initialSnapshot={initialSnapshot}
       initialBlock={blockResult.found ? blockResult.blockText : null}
       caddyfilePath={caddyfile.path}
-      initialSiteInfo={initialSiteInfo}
-      sitesDir={getSitesDir()}
+      initialRoot={initialRoot}
     />
   );
 }

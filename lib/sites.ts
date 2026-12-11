@@ -62,14 +62,17 @@ export function validateRelativePath(raw: string): string | null {
  */
 export function resolveSafeSitePath(
   rawSiteName: string,
-  rawRelativePath?: string
+  rawRelativePath?: string,
+  baseDirOverride?: string
 ): { siteName: string; siteRoot: string; destPath: string } {
   const siteName = sanitizeSiteName(rawSiteName);
   if (!siteName) {
     throw new Error("Invalid siteName: use 1-64 characters from [a-zA-Z0-9_-].");
   }
 
-  const baseDir = path.resolve(getSitesDir());
+  const baseDir = path.resolve(
+    /*turbopackIgnore: true*/ baseDirOverride || getSitesDir()
+  );
   const siteRoot = path.resolve(baseDir, siteName);
 
   if (!siteRoot.startsWith(baseDir + path.sep)) {
@@ -93,7 +96,7 @@ export function resolveSafeSitePath(
   return { siteName, siteRoot, destPath };
 }
 
-async function walkSiteStats(
+export async function walkSiteStats(
   dirPath: string,
   fallbackMtimeMs: number
 ): Promise<{ fileCount: number; totalSize: number; latestMtimeMs: number }> {
@@ -176,8 +179,8 @@ export async function listSites(): Promise<SiteInfo[]> {
 /**
  * Delete a site directory inside SITES_DIR after strict path and symlink checks.
  */
-export async function deleteSite(name: string): Promise<void> {
-  const { siteRoot } = resolveSafeSitePath(name);
+export async function deleteSite(name: string, baseDirOverride?: string): Promise<void> {
+  const { siteRoot } = resolveSafeSitePath(name, undefined, baseDirOverride);
   const stat = await fs.lstat(siteRoot);
   if (stat.isSymbolicLink() || !stat.isDirectory()) {
     throw new Error("Target site is not a regular directory.");

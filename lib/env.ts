@@ -51,6 +51,22 @@ export function getCaddyfilePath(): string {
 }
 
 /**
+ * Return whether an explicit SITES_DIR env var was provided.
+ */
+export function hasExplicitSitesDir(): boolean {
+  return Boolean(process.env.SITES_DIR?.trim());
+}
+
+/**
+ * Return whether the Caddyfile self-lockout guard warning is enabled (true by default).
+ */
+export function isLockoutGuardEnabled(): boolean {
+  const raw = process.env.ENABLE_LOCKOUT_GUARD?.trim().toLowerCase();
+  if (!raw) return true;
+  return !["false", "0", "no", "off"].includes(raw);
+}
+
+/**
  * Return the configured panel domain used for self-lockout warnings.
  */
 export function getPanelDomain(): string {

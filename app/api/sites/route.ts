@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getRequestSession } from "@/lib/auth";
-import { getSitesDir } from "@/lib/env";
+import { resolveManagedRoots } from "@/lib/file-manager";
 import { listSites } from "@/lib/sites";
 
 export async function GET(request: NextRequest) {
@@ -9,9 +9,14 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const sites = await listSites();
+  const [{ roots, inferredSitesDir }, sites] = await Promise.all([
+    resolveManagedRoots(),
+    listSites(),
+  ]);
+
   return NextResponse.json({
     sites,
-    sitesDir: getSitesDir(),
+    roots,
+    sitesDir: inferredSitesDir,
   });
 }

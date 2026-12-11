@@ -119,6 +119,61 @@ body {
   }
 }
 
+/* Responsive File Manager table & coarse-pointer touch targets */
+.fm-container {
+  container: fm / inline-size;
+}
+
+.fm-filename {
+  overflow-wrap: anywhere;
+}
+
+@media (pointer: coarse) {
+  .fm-touch-target {
+    min-block-size: 44px;
+    min-inline-size: 44px;
+  }
+}
+
+.fm-mobile-only {
+  display: inline-flex;
+}
+
+.fm-desktop-only {
+  display: none;
+}
+
+@container fm (width >= 640px) {
+  .fm-mobile-only {
+    display: none;
+  }
+  .fm-desktop-only {
+    display: inline-flex;
+  }
+}
+
+@container fm (width < 640px) {
+  .fm-table,
+  .fm-table tbody,
+  .fm-table tr,
+  .fm-table td {
+    display: block;
+    width: 100%;
+  }
+
+  .fm-table thead {
+    display: none;
+  }
+
+  .fm-table tr {
+    padding: 0.75rem 1rem;
+  }
+
+  .fm-table td {
+    padding: 0.125rem 0;
+  }
+}
+
 /* Prevent underlying page scrolling when a modal <dialog> is open */
 dialog:modal {
   overscroll-behavior: contain;

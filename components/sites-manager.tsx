@@ -3,20 +3,24 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as tus from "tus-js-client";
 import { EditorialNav } from "@/components/editorial-nav";
+import { FileManager } from "@/components/file-manager";
 import {
   extractFilesFromDataTransfer,
   extractFilesFromFileList,
   type ExtractedUploadFile,
 } from "@/lib/drop-traversal";
+import type { ManagedSiteRoot } from "@/lib/file-manager";
 import { formatUtcDateTime } from "@/lib/format";
-import type { SiteInfo } from "@/lib/sites";
 
 type QueueStatus = "queued" | "uploading" | "completed" | "error" | "canceled";
 
 type QueueItem = {
   id: string;
   file: File;
+  rootId: string | null;
+  subPath: string;
   siteName: string;
+  displayTarget: string;
   relativePath: string;
   size: number;
   bytesUploaded: number;
@@ -26,6 +30,7 @@ type QueueItem = {
 
 const MAX_CONCURRENT_UPLOADS = 3;
 const TUS_CHUNK_SIZE = 5 * 1024 * 1024;
+const NEW_FOLDER_OPTION = "__new__";
 
 function sanitizeClientSiteName(raw: string): string {
   return raw
@@ -44,18 +49,25 @@ function formatBytes(bytes: number): string {
 }
 
 export function SitesManager({
-  initialSites,
+  initialRoots,
   sitesDir,
 }: {
-  initialSites: SiteInfo[];
+  initialRoots: ManagedSiteRoot[];
   sitesDir: string;
 }) {
-  const [sites, setSites] = useState<SiteInfo[]>(initialSites);
-  const [siteInput, setSiteInput] = useState("my-site");
+  const [roots, setRoots] = useState<ManagedSiteRoot[]>(initialRoots);
+  const [inferredDir, setInferredDir] = useState<string>(sitesDir);
+  const [selectedRootId, setSelectedRootId] = useState<string>(() =>
+    initialRoots[0]?.id ?? NEW_FOLDER_OPTION
+  );
+  const [newFolderInput, setNewFolderInput] = useState("my-site");
+  const [fmPath, setFmPath] = useState("");
+  const [fmRefreshToken, setFmRefreshToken] = useState(0);
+
   const [dragActive, setDragActive] = useState(false);
   const [queue, setQueue] = useState<QueueItem[]>([]);
   const [siteError, setSiteError] = useState<string | null>(null);
-  const [siteToDelete, setSiteToDelete] = useState<string | null>(null);
+  const [rootToDelete, setRootToDelete] = useState<ManagedSiteRoot | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
@@ -63,19 +75,39 @@ export function SitesManager({
   const folderInputRef = useRef<HTMLInputElement | null>(null);
   const deleteDialogRef = useRef<HTMLDialogElement | null>(null);
   const activeUploadsRef = useRef<Map<string, tus.Upload>>(new Map());
-  const queueRef = useRef<QueueItem[]>([]);
+  const fileManagerAnchorRef = useRef<HTMLDivElement | null>(null);
 
-  useEffect(() => {
-    queueRef.current = queue;
-  }, [queue]);
+  const sanitizedNewFolder = useMemo(
+    () => sanitizeClientSiteName(newFolderInput),
+    [newFolderInput]
+  );
 
-  const sanitizedSite = useMemo(() => sanitizeClientSiteName(siteInput), [siteInput]);
+  const activeRoot = useMemo(
+    () => roots.find((r) => r.id === selectedRootId) ?? null,
+    [roots, selectedRootId]
+  );
 
-  const refreshSites = useCallback(async () => {
+  const refreshRoots = useCallback(async (selectFolderName?: string) => {
     const response = await fetch("/api/sites", { cache: "no-store" });
     if (response.ok) {
-      const data = (await response.json()) as { sites: SiteInfo[] };
-      setSites(data.sites);
+      const data = (await response.json()) as {
+        roots?: ManagedSiteRoot[];
+        sitesDir?: string;
+      };
+      const nextRoots = data.roots ?? [];
+      setRoots(nextRoots);
+      if (data.sitesDir) {
+        setInferredDir(data.sitesDir);
+      }
+      if (selectFolderName) {
+        const created = nextRoots.find(
+          (r) => r.name === selectFolderName || r.rootPath.endsWith(`/${selectFolderName}`)
+        );
+        if (created) {
+          setSelectedRootId(created.id);
+          setFmPath("");
+        }
+      }
     }
   }, []);
 
@@ -87,17 +119,29 @@ export function SitesManager({
         )
       );
 
+      const metadata: Record<string, string> = {
+        relativePath: item.relativePath,
+        filename: item.file.name,
+        filetype: item.file.type || "application/octet-stream",
+      };
+      if (item.rootId) {
+        metadata.rootId = item.rootId;
+        if (item.subPath) {
+          metadata.subPath = item.subPath;
+        }
+      } else {
+        metadata.siteName = item.siteName;
+        if (item.subPath) {
+          metadata.subPath = item.subPath;
+        }
+      }
+
       const upload = new tus.Upload(item.file, {
         endpoint: "/api/sites/upload",
         chunkSize: TUS_CHUNK_SIZE,
         retryDelays: [0, 1000, 3000, 5000],
         removeFingerprintOnSuccess: true,
-        metadata: {
-          siteName: item.siteName,
-          relativePath: item.relativePath,
-          filename: item.file.name,
-          filetype: item.file.type || "application/octet-stream",
-        },
+        metadata,
         onProgress(bytesUploaded) {
           setQueue((prev) =>
             prev.map((q) => (q.id === item.id ? { ...q, bytesUploaded } : q))
@@ -112,7 +156,8 @@ export function SitesManager({
                 : q
             )
           );
-          void refreshSites();
+          setFmRefreshToken((n) => n + 1);
+          void refreshRoots(item.rootId ? undefined : item.siteName);
         },
         onError(err) {
           activeUploadsRef.current.delete(item.id);
@@ -128,7 +173,7 @@ export function SitesManager({
       activeUploadsRef.current.set(item.id, upload);
       upload.start();
     },
-    [refreshSites]
+    [refreshRoots]
   );
 
   useEffect(() => {
@@ -158,21 +203,43 @@ export function SitesManager({
   const enqueueFiles = useCallback(
     (extracted: ExtractedUploadFile[]) => {
       setSiteError(null);
-      if (!sanitizedSite) {
-        setSiteError(
-          "Enter a valid target site name using letters, numbers, hyphens, or underscores."
-        );
-        return;
-      }
       if (extracted.length === 0) {
         setSiteError("No files were detected in that selection.");
+        return;
+      }
+
+      if (activeRoot) {
+        const subPrefix = fmPath ? `${fmPath}/` : "";
+        const newItems: QueueItem[] = extracted.map(({ file, relativePath }) => ({
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
+          file,
+          rootId: activeRoot.id,
+          subPath: fmPath,
+          siteName: "",
+          displayTarget: `${activeRoot.name}/${subPrefix}${relativePath}`,
+          relativePath,
+          size: file.size,
+          bytesUploaded: 0,
+          status: "queued",
+        }));
+        setQueue((prev) => [...prev, ...newItems]);
+        return;
+      }
+
+      if (!sanitizedNewFolder) {
+        setSiteError(
+          "Select an existing site root or enter a valid new folder name using letters, numbers, hyphens, or underscores."
+        );
         return;
       }
 
       const newItems: QueueItem[] = extracted.map(({ file, relativePath }) => ({
         id: `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
         file,
-        siteName: sanitizedSite,
+        rootId: null,
+        subPath: "",
+        siteName: sanitizedNewFolder,
+        displayTarget: `${sanitizedNewFolder}/${relativePath}`,
         relativePath,
         size: file.size,
         bytesUploaded: 0,
@@ -181,7 +248,7 @@ export function SitesManager({
 
       setQueue((prev) => [...prev, ...newItems]);
     },
-    [sanitizedSite]
+    [activeRoot, fmPath, sanitizedNewFolder]
   );
 
   async function handleDrop(event: React.DragEvent<HTMLDivElement>) {
@@ -240,8 +307,8 @@ export function SitesManager({
     );
   }
 
-  function openDeleteModal(name: string) {
-    setSiteToDelete(name);
+  function openDeleteModal(root: ManagedSiteRoot) {
+    setRootToDelete(root);
     setDeleteError(null);
     const dialog = deleteDialogRef.current;
     if (dialog && !dialog.open) {
@@ -258,14 +325,16 @@ export function SitesManager({
   }
 
   async function confirmDeleteSite() {
-    if (!siteToDelete) return;
+    if (!rootToDelete) return;
     setDeleting(true);
     setDeleteError(null);
 
     try {
-      const response = await fetch(`/api/sites/${encodeURIComponent(siteToDelete)}`, {
-        method: "DELETE",
-      });
+      const params = new URLSearchParams({ rootId: rootToDelete.id });
+      const response = await fetch(
+        `/api/sites/${encodeURIComponent(rootToDelete.name)}?${params.toString()}`,
+        { method: "DELETE" }
+      );
       const data = (await response.json().catch(() => null)) as { error?: string } | null;
 
       if (!response.ok) {
@@ -274,10 +343,16 @@ export function SitesManager({
         return;
       }
 
-      setSites((prev) => prev.filter((site) => site.name !== siteToDelete));
+      const deletedId = rootToDelete.id;
+      setRoots((prev) => prev.filter((r) => r.id !== deletedId));
+      if (selectedRootId === deletedId) {
+        const remaining = roots.filter((r) => r.id !== deletedId);
+        setSelectedRootId(remaining[0]?.id ?? NEW_FOLDER_OPTION);
+        setFmPath("");
+      }
       setDeleting(false);
       deleteDialogRef.current?.close("delete");
-      setSiteToDelete(null);
+      setRootToDelete(null);
     } catch {
       setDeleteError("Network error while deleting site.");
       setDeleting(false);
@@ -311,47 +386,85 @@ export function SitesManager({
   }, [queue]);
 
   return (
-    <div className="max-w-5xl w-full mx-auto px-4 sm:px-8 py-8 space-y-10">
+    <div className="max-w-5xl w-full mx-auto px-4 sm:px-8 py-8 space-y-8">
       <EditorialNav variant="inline" />
 
       <header className="border-b border-zinc-200/80 pb-6">
         <h1 className="font-serif text-3xl sm:text-4xl tracking-tight text-zinc-900">
-          Site Directories
+          Site Files &amp; Directories
         </h1>
         <p className="text-sm text-zinc-500 mt-1.5">
-          Stream files and nested folders directly into{" "}
-          <code className="font-mono text-xs text-zinc-700">{sitesDir}</code>.
+          Site roots are inferred from your Caddyfile (base{" "}
+          <code className="font-mono text-xs text-zinc-700">{inferredDir}</code>). Upload or
+          manage files directly on disk.
         </p>
       </header>
 
-      <section className="bg-white border border-zinc-200 rounded-2xl p-6 space-y-5">
+      {/* Drag & Drop Upload Section */}
+      <section className="bg-white border border-zinc-200 rounded-2xl p-5 sm:p-6 space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-          <div className="flex-1 max-w-sm">
-            <label
-              htmlFor="site-name"
-              className="block text-xs font-medium text-zinc-700 mb-1.5"
-            >
-              Target Site Folder
-            </label>
-            <input
-              id="site-name"
-              type="text"
-              value={siteInput}
-              onChange={(e) => setSiteInput(e.target.value)}
-              placeholder="my-site"
-              className="w-full rounded-xl border border-zinc-200 bg-[#FAFAFC] px-3.5 py-2 text-sm font-mono text-zinc-900 placeholder:text-zinc-400 focus:bg-white focus:outline-none focus:border-violet-400 focus:ring-3 focus:ring-violet-100 transition"
-            />
-            <p className="mt-1.5 text-xs text-zinc-500">
-              {sanitizedSite ? (
-                <span className="font-mono text-zinc-700">
-                  {sitesDir}/{sanitizedSite}/
-                </span>
-              ) : (
-                <span className="text-rose-600">
-                  Enter 1–64 alphanumeric, hyphen, or underscore characters
-                </span>
-              )}
-            </p>
+          <div className="flex-1 max-w-md space-y-3">
+            <div>
+              <label
+                htmlFor="target-site-root"
+                className="block text-xs font-medium text-zinc-700 mb-1.5"
+              >
+                Site Root
+              </label>
+              <select
+                id="target-site-root"
+                value={selectedRootId}
+                onChange={(e) => {
+                  setSelectedRootId(e.target.value);
+                  setFmPath("");
+                }}
+                className="fm-touch-target w-full rounded-xl border border-zinc-200 bg-[#FAFAFC] px-3 py-2 text-sm font-mono text-zinc-900 focus:bg-white focus:outline-none focus:border-violet-400 focus:ring-3 focus:ring-violet-100 transition"
+              >
+                {roots.map((root) => (
+                  <option key={root.id} value={root.id}>
+                    {root.name} ({root.rootPath})
+                  </option>
+                ))}
+                <option value={NEW_FOLDER_OPTION}>
+                  + New folder inside {inferredDir}
+                </option>
+              </select>
+            </div>
+
+            {selectedRootId === NEW_FOLDER_OPTION ? (
+              <div>
+                <label
+                  htmlFor="site-name"
+                  className="block text-xs font-medium text-zinc-700 mb-1.5"
+                >
+                  New Folder Name
+                </label>
+                <input
+                  id="site-name"
+                  type="text"
+                  value={newFolderInput}
+                  onChange={(e) => setNewFolderInput(e.target.value)}
+                  placeholder="my-site"
+                  className="fm-touch-target w-full rounded-xl border border-zinc-200 bg-[#FAFAFC] px-3.5 py-2 text-sm font-mono text-zinc-900 placeholder:text-zinc-400 focus:bg-white focus:outline-none focus:border-violet-400 focus:ring-3 focus:ring-violet-100 transition"
+                />
+                <p className="mt-1.5 text-xs text-zinc-500">
+                  {sanitizedNewFolder ? (
+                    <span className="font-mono text-zinc-700">
+                      {inferredDir}/{sanitizedNewFolder}/
+                    </span>
+                  ) : (
+                    <span className="text-rose-600">
+                      Enter 1–64 alphanumeric, hyphen, or underscore characters
+                    </span>
+                  )}
+                </p>
+              </div>
+            ) : activeRoot ? (
+              <p className="text-xs text-zinc-500 font-mono break-all">
+                Uploading to {activeRoot.rootPath}
+                {fmPath ? `/${fmPath}` : ""}/
+              </p>
+            ) : null}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -379,14 +492,14 @@ export function SitesManager({
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="rounded-full border border-zinc-200 bg-white hover:border-zinc-300 px-4 py-2 text-xs font-medium text-zinc-700 transition cursor-pointer"
+              className="fm-touch-target rounded-full border border-zinc-200 bg-white hover:border-zinc-300 px-4 py-2 text-xs font-medium text-zinc-700 transition cursor-pointer"
             >
               Select Files
             </button>
             <button
               type="button"
               onClick={() => folderInputRef.current?.click()}
-              className="rounded-full bg-[#18181B] hover:bg-zinc-800 px-4 py-2 text-xs font-medium text-white transition cursor-pointer"
+              className="fm-touch-target rounded-full bg-[#18181B] hover:bg-zinc-800 px-4 py-2 text-xs font-medium text-white transition cursor-pointer"
             >
               Select Folder
             </button>
@@ -411,7 +524,7 @@ export function SitesManager({
             setDragActive(false);
           }}
           onDrop={handleDrop}
-          className={`rounded-2xl border border-dashed px-6 py-11 text-center transition ${
+          className={`rounded-2xl border border-dashed px-6 py-10 text-center transition ${
             dragActive
               ? "border-violet-400 bg-violet-50/70"
               : "border-zinc-300 bg-[#FAFAFC] hover:border-zinc-400"
@@ -493,7 +606,7 @@ export function SitesManager({
                     <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-mono text-zinc-800 truncate">
-                          {item.siteName}/{item.relativePath}
+                          {item.displayTarget}
                         </span>
                         <span className="text-zinc-500 shrink-0">
                           {formatBytes(item.size)}
@@ -532,7 +645,7 @@ export function SitesManager({
                     </div>
 
                     <div className="flex items-center gap-2 shrink-0 text-[11px]">
-                      {(item.status === "error" || item.status === "canceled") ? (
+                      {item.status === "error" || item.status === "canceled" ? (
                         <button
                           type="button"
                           onClick={() => handleRetry(item.id)}
@@ -541,7 +654,7 @@ export function SitesManager({
                           Retry
                         </button>
                       ) : null}
-                      {(item.status === "queued" || item.status === "uploading") ? (
+                      {item.status === "queued" || item.status === "uploading" ? (
                         <button
                           type="button"
                           onClick={() => handleCancel(item.id)}
@@ -559,67 +672,121 @@ export function SitesManager({
         ) : null}
       </section>
 
-      <section className="bg-white border border-zinc-200 rounded-2xl overflow-hidden">
+      {/* File Manager directly beneath drag & drop */}
+      <div ref={fileManagerAnchorRef}>
+        <FileManager
+          root={activeRoot}
+          currentPath={fmPath}
+          onPathChange={setFmPath}
+          refreshToken={fmRefreshToken}
+          onMutated={() => void refreshRoots()}
+        />
+      </div>
+
+      {/* Site Roots Directory Overview */}
+      <section className="fm-container bg-white border border-zinc-200 rounded-2xl overflow-hidden">
         <div className="px-5 py-4 border-b border-zinc-200 flex items-center justify-between">
           <h2 className="font-serif text-lg text-zinc-900">
-            Folders ({sites.length})
+            Inferred Site Roots ({roots.length})
           </h2>
         </div>
 
-        {sites.length === 0 ? (
+        {roots.length === 0 ? (
           <div className="px-5 py-10 text-center text-sm text-zinc-500">
-            No site directories found in <code className="font-mono text-xs">{sitesDir}</code>.
+            No site roots found in Caddyfile or{" "}
+            <code className="font-mono text-xs">{inferredDir}</code>.
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
+          <div
+            tabIndex={0}
+            role="region"
+            aria-label="Configured and inferred site roots"
+            className="overflow-x-auto focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-400"
+          >
+            <table className="fm-table w-full text-left text-sm">
               <thead className="bg-[#FAFAFC] border-b border-zinc-200 text-xs font-medium text-zinc-500">
                 <tr>
-                  <th className="px-5 py-3">Folder</th>
+                  <th className="px-5 py-3">Site</th>
+                  <th className="px-5 py-3">Path</th>
                   <th className="px-5 py-3">Files</th>
-                  <th className="px-5 py-3">Size</th>
-                  <th className="px-5 py-3">Last Modified</th>
+                  <th className="px-5 py-3">Modified</th>
                   <th className="px-5 py-3 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-200">
-                {sites.map((site) => (
-                  <tr key={site.name} className="hover:bg-zinc-50/70 transition">
-                    <td className="px-5 py-3.5 font-mono text-xs font-medium text-zinc-900">
-                      {site.name}
-                    </td>
-                    <td className="px-5 py-3.5 text-xs text-zinc-600">
-                      {site.fileCount.toLocaleString("en-US")}
-                    </td>
-                    <td className="px-5 py-3.5 text-xs text-zinc-600">
-                      {formatBytes(site.totalSize)}
-                    </td>
-                    <td className="px-5 py-3.5 text-xs text-zinc-500">
-                      <time dateTime={site.lastModified}>
-                        {formatUtcDateTime(site.lastModified)}
-                      </time>
-                    </td>
-                    <td className="px-5 py-3.5 text-right">
-                      <div className="inline-flex items-center gap-3 text-xs">
+                {roots.map((root) => {
+                  const isSelected = selectedRootId === root.id;
+                  return (
+                    <tr
+                      key={root.id}
+                      className={`hover:bg-zinc-50/70 transition ${
+                        isSelected ? "bg-violet-50/40" : ""
+                      }`}
+                    >
+                      <td className="px-5 py-3.5 font-mono text-xs font-medium text-zinc-900">
                         <button
                           type="button"
-                          onClick={() => setSiteInput(site.name)}
-                          className="text-zinc-600 hover:text-zinc-900 transition cursor-pointer"
+                          onClick={() => {
+                            setSelectedRootId(root.id);
+                            setFmPath("");
+                            fileManagerAnchorRef.current?.scrollIntoView({
+                              behavior: "smooth",
+                              block: "start",
+                            });
+                          }}
+                          className="text-left hover:text-violet-700 transition cursor-pointer"
                         >
-                          Target
+                          {root.name}
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => openDeleteModal(site.name)}
-                          className="text-rose-600 hover:text-rose-700 transition cursor-pointer"
-                          aria-label={`Delete site ${site.name}`}
-                        >
-                          Delete
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                      </td>
+                      <td className="px-5 py-3.5 font-mono text-xs text-zinc-500 fm-filename">
+                        {root.rootPath}
+                      </td>
+                      <td className="px-5 py-3.5 text-xs text-zinc-600 whitespace-nowrap">
+                        {root.exists
+                          ? `${root.fileCount.toLocaleString("en-US")} · ${formatBytes(root.totalSize)}`
+                          : "Missing"}
+                      </td>
+                      <td className="px-5 py-3.5 text-xs text-zinc-500 whitespace-nowrap">
+                        {root.lastModified ? (
+                          <time dateTime={root.lastModified}>
+                            {formatUtcDateTime(root.lastModified)}
+                          </time>
+                        ) : (
+                          "—"
+                        )}
+                      </td>
+                      <td className="px-5 py-3.5 text-right">
+                        <div className="inline-flex items-center gap-3 text-xs">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedRootId(root.id);
+                              setFmPath("");
+                              fileManagerAnchorRef.current?.scrollIntoView({
+                                behavior: "smooth",
+                                block: "start",
+                              });
+                            }}
+                            className="fm-touch-target text-zinc-700 hover:text-zinc-900 font-medium transition cursor-pointer"
+                          >
+                            {isSelected ? "Active" : "Manage"}
+                          </button>
+                          {root.source === "sites-dir" ? (
+                            <button
+                              type="button"
+                              onClick={() => openDeleteModal(root)}
+                              className="fm-touch-target text-rose-600 hover:text-rose-700 transition cursor-pointer"
+                              aria-label={`Delete site ${root.name}`}
+                            >
+                              Delete
+                            </button>
+                          ) : null}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -642,7 +809,7 @@ export function SitesManager({
         <p className="mt-2 text-sm text-zinc-600">
           This permanently deletes{" "}
           <code className="font-mono text-xs bg-zinc-100 border border-zinc-200 rounded px-1.5 py-0.5 text-zinc-900">
-            {siteToDelete}
+            {rootToDelete?.rootPath}
           </code>{" "}
           and all nested files inside it from disk.
         </p>

@@ -33,6 +33,7 @@ services:
       SITES_DIR: ${SITES_DIR:-/app/sites}
       CADDYFILE_PATH: ${CADDYFILE_PATH:-/etc/caddy/Caddyfile}
       PANEL_DOMAIN: ${PANEL_DOMAIN:-panel.example.com}
+      ENABLE_LOCKOUT_GUARD: ${ENABLE_LOCKOUT_GUARD:-true}
     volumes:
       - ./sites:/app/sites
       - ./caddy/Caddyfile:/etc/caddy/Caddyfile
