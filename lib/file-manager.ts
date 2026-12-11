@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import fsSync from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -944,4 +945,97 @@ export async function extractArchive(
   }
 
   throw new Error("Unsupported archive format. Supported formats: .zip, .tar, .tar.gz, .tgz.");
+}
+
+export const MAX_EDITABLE_FILE_BYTES = 2 * 1024 * 1024;
+
+export async function readTextFile(
+  rootPath: string,
+  entryRelativePath: string
+): Promise<{
+  content: string;
+  size: number;
+  lastModified: string;
+  path: string;
+  name: string;
+}> {
+  const { targetPath, relativePath: safeRel } = await resolveSafeEntryPath(
+    rootPath,
+    entryRelativePath,
+    { allowRoot: false }
+  );
+
+  const stat = await fs.lstat(/*turbopackIgnore: true*/ targetPath);
+  if (stat.isSymbolicLink() || !stat.isFile()) {
+    throw new Error("Requested path is not a regular file.");
+  }
+
+  if (stat.size > MAX_EDITABLE_FILE_BYTES) {
+    throw new Error("File exceeds the 2 MB editor limit.");
+  }
+
+  const buf = await fs.readFile(/*turbopackIgnore: true*/ targetPath);
+  const sampleLen = Math.min(buf.length, 8192);
+  for (let i = 0; i < sampleLen; i++) {
+    if (buf[i] === 0x00) {
+      throw new Error("Binary files cannot be opened in the code editor.");
+    }
+  }
+
+  return {
+    content: buf.toString("utf8"),
+    size: stat.size,
+    lastModified: stat.mtime.toISOString(),
+    path: safeRel,
+    name: path.posix.basename(safeRel),
+  };
+}
+
+export async function writeTextFile(
+  rootPath: string,
+  entryRelativePath: string,
+  content: string
+): Promise<{
+  size: number;
+  lastModified: string;
+  path: string;
+}> {
+  if (Buffer.byteLength(content, "utf8") > MAX_EDITABLE_FILE_BYTES) {
+    throw new Error("File content exceeds the 2 MB editor limit.");
+  }
+
+  const { targetPath, relativePath: safeRel } = await resolveSafeEntryPath(
+    rootPath,
+    entryRelativePath,
+    { allowRoot: false }
+  );
+
+  const existingStat = await fs.lstat(/*turbopackIgnore: true*/ targetPath).catch(() => null);
+  if (existingStat) {
+    if (existingStat.isSymbolicLink() || !existingStat.isFile()) {
+      throw new Error("Target path is not a regular file.");
+    }
+  } else {
+    const parentDir = path.dirname(targetPath);
+    const parentStat = await fs.lstat(/*turbopackIgnore: true*/ parentDir);
+    if (!parentStat.isDirectory()) {
+      throw new Error("Parent directory does not exist.");
+    }
+  }
+
+  const tempPath = `${targetPath}.tmp-${crypto.randomUUID()}`;
+  try {
+    await fs.writeFile(/*turbopackIgnore: true*/ tempPath, content, "utf8");
+    await fs.rename(/*turbopackIgnore: true*/ tempPath, /*turbopackIgnore: true*/ targetPath);
+  } catch (err) {
+    await fs.rm(/*turbopackIgnore: true*/ tempPath, { force: true }).catch(() => {});
+    throw err;
+  }
+
+  const finalStat = await fs.lstat(/*turbopackIgnore: true*/ targetPath);
+  return {
+    size: finalStat.size,
+    lastModified: finalStat.mtime.toISOString(),
+    path: safeRel,
+  };
 }

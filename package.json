@@ -10,6 +10,9 @@
   },
   "dependencies": {
     "@oddbird/popover-polyfill": "^0.7.3",
+    "@shikijs/core": "^4.6.1",
+    "@shikijs/engine-javascript": "^4.6.1",
+    "@shikijs/langs": "^4.6.1",
     "@tus/file-store": "^2.1.2",
     "@tus/server": "^2.4.7",
     "jose": "^6.3.1",

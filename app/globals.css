@@ -280,6 +280,12 @@ dialog::backdrop {
   overscroll-behavior: contain;
 }
 
+/* Scope flex layout to [open] so closed <dialog> stays hidden */
+.fm-editor-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
 /* Popover API polyfill compatibility */
 [popover]:is(:popover-open, .\:popover-open) {
   display: block;

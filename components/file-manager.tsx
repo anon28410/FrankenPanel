@@ -4,9 +4,11 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   ArchiveRestore,
   ArrowUp,
+  Code2,
   Download,
   File,
   FileArchive,
+  FileCode2,
   Folder,
   FolderInput,
   FolderPlus,
@@ -15,6 +17,8 @@ import {
   RefreshCw,
   Trash2,
 } from "lucide-react";
+import { FileCodeEditor } from "@/components/file-code-editor";
+import { isEditableTextFileName } from "@/lib/code-highlight";
 import type { FileEntry, ManagedSiteRoot } from "@/lib/file-manager";
 import { formatUtcDateTime } from "@/lib/format";
 
@@ -69,6 +73,7 @@ export function FileManager({
   const [extractMode, setExtractMode] = useState<"current" | "subfolder" | "custom">("current");
   const [extractCustomDest, setExtractCustomDest] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<FileEntry | null>(null);
+  const [editorEntry, setEditorEntry] = useState<FileEntry | null>(null);
 
   const [busyAction, setBusyAction] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
@@ -473,6 +478,11 @@ export function FileManager({
                             className="w-4 h-4 shrink-0 text-amber-600"
                             aria-hidden="true"
                           />
+                        ) : isEditableTextFileName(entry.name) ? (
+                          <FileCode2
+                            className="w-4 h-4 shrink-0 text-violet-500/80"
+                            aria-hidden="true"
+                          />
                         ) : (
                           <File
                             className="w-4 h-4 shrink-0 text-zinc-400"
@@ -487,6 +497,14 @@ export function FileManager({
                             className="fm-filename font-mono text-xs font-medium text-zinc-900 hover:text-violet-700 text-left transition cursor-pointer"
                           >
                             {entry.name}/
+                          </button>
+                        ) : isEditableTextFileName(entry.name) ? (
+                          <button
+                            type="button"
+                            onClick={() => setEditorEntry(entry)}
+                            className="fm-filename font-mono text-xs text-zinc-900 hover:text-violet-700 text-left transition cursor-pointer"
+                          >
+                            {entry.name}
                           </button>
                         ) : (
                           <span className="fm-filename font-mono text-xs text-zinc-800">
@@ -528,6 +546,15 @@ export function FileManager({
                           className="text-violet-700 hover:text-violet-900 font-medium transition cursor-pointer"
                         >
                           Extract
+                        </button>
+                      ) : null}
+                      {entry.kind === "file" && isEditableTextFileName(entry.name) ? (
+                        <button
+                          type="button"
+                          onClick={() => setEditorEntry(entry)}
+                          className="text-violet-700 hover:text-violet-900 font-medium transition cursor-pointer"
+                        >
+                          Edit
                         </button>
                       ) : null}
                       {entry.kind === "file" ? (
@@ -599,14 +626,30 @@ export function FileManager({
               <span>Open folder</span>
             </button>
           ) : actionSheetEntry ? (
-            <a
-              href={downloadUrlFor(actionSheetEntry)}
-              onClick={() => closeModal(actionSheetRef.current)}
-              className="w-full min-h-[44px] flex items-center gap-3 rounded-xl border border-zinc-200 px-3.5 text-sm font-medium text-zinc-800 hover:bg-zinc-50"
-            >
-              <Download className="w-4 h-4 text-zinc-500" aria-hidden="true" />
-              <span>Download</span>
-            </a>
+            <>
+              {isEditableTextFileName(actionSheetEntry.name) ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = actionSheetEntry;
+                    closeModal(actionSheetRef.current);
+                    if (target) setEditorEntry(target);
+                  }}
+                  className="w-full min-h-[44px] flex items-center gap-3 rounded-xl border border-violet-200 bg-violet-50/60 px-3.5 text-sm font-medium text-violet-900 hover:bg-violet-50 cursor-pointer"
+                >
+                  <Code2 className="w-4 h-4 text-violet-600" aria-hidden="true" />
+                  <span>Edit code</span>
+                </button>
+              ) : null}
+              <a
+                href={downloadUrlFor(actionSheetEntry)}
+                onClick={() => closeModal(actionSheetRef.current)}
+                className="w-full min-h-[44px] flex items-center gap-3 rounded-xl border border-zinc-200 px-3.5 text-sm font-medium text-zinc-800 hover:bg-zinc-50"
+              >
+                <Download className="w-4 h-4 text-zinc-500" aria-hidden="true" />
+                <span>Download</span>
+              </a>
+            </>
           ) : null}
 
           {actionSheetEntry?.isArchive ? (
@@ -1057,6 +1100,19 @@ export function FileManager({
           </button>
         </div>
       </dialog>
+
+      <FileCodeEditor
+        root={root}
+        entry={editorEntry}
+        currentPath={currentPath}
+        currentEntries={entries}
+        onClose={() => setEditorEntry(null)}
+        onSaved={() => {
+          setStatusNotice(`Saved "${editorEntry?.name ?? "file"}"`);
+          fetchListing();
+          onMutated?.();
+        }}
+      />
     </section>
   );
 }
